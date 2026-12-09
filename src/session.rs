@@ -370,7 +370,21 @@ impl Worker {
     /// loading "Punk Rock" changed 25 controls, 0 pushes).
     fn resync(&mut self) -> uapw::Result<()> {
         let props = ["string_value", "normalized_value", "real_value"];
-        let ids: Vec<usize> = (0..self.controls.len()).collect();
+        // Private-data choices (Vocal Suite's custom scale) are read on their own, below.
+        let ids: Vec<usize> = (0..self.controls.len()).filter(|&i| !self.controls[i].is_private()).collect();
+        let private: Vec<usize> = (0..self.controls.len()).filter(|&i| self.controls[i].is_private()).collect();
+        for i in private {
+            let (s, n, r) = uapw::read_back(&mut self.client, &self.controls[i])?;
+            let c = &mut self.controls[i];
+            if s != c.string_value {
+                c.string_value = s;
+                c.normalized = n;
+                c.real_value = r;
+                if self.events.send(Event::Updated(c.clone())).is_err() {
+                    return Err(uapw::Error("window closed".into()));
+                }
+            }
+        }
         for chunk in ids.chunks(60) {
             let paths: Vec<String> =
                 chunk.iter().flat_map(|&i| props.iter().map(move |p| (i, *p))).map(|(i, p)| self.controls[i].path(p)).collect();

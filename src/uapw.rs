@@ -231,7 +231,16 @@ pub struct Control {
 
 impl Control {
     pub fn path(&self, prop: &str) -> String {
+        // A private-data entry shown as a choice control (see private_choice): every property
+        // is its one value.
+        if let Some(name) = self.id.strip_prefix(PRIVATE_PREFIX) {
+            return format!("/effect/private_data/{name}/data");
+        }
         format!("/effect/controls/{}/{prop}", self.id)
+    }
+
+    pub fn is_private(&self) -> bool {
+        self.id.starts_with(PRIVATE_PREFIX)
     }
 
     pub fn is_choice(&self) -> bool {
@@ -308,6 +317,11 @@ pub fn load_controls(client: &mut Client) -> Result<Vec<Control>> {
 
 /// Re-read one control's value after a change; returns (string_value, normalized, real_value).
 pub fn read_back(client: &mut Client, c: &Control) -> Result<(String, f64, Value)> {
+    if c.is_private() {
+        let v = client.get(&c.path("data"))?;
+        let v = v.get("value").cloned().unwrap_or(v);
+        return Ok(private_state(c, v));
+    }
     let r = client.get_many(&[
         c.path("string_value"),
         c.path("normalized_value"),
@@ -322,6 +336,46 @@ pub fn read_back(client: &mut Client, c: &Control) -> Result<(String, f64, Value
         n.as_f64().unwrap_or(c.normalized),
         rv,
     ))
+}
+
+// ------------------------------------------------------------------ private data as controls
+//
+// Some settings live in a plug-in's private data rather than in its controls (Topline Vocal
+// Suite's custom scale: tune_custom, tune_c...tune_b, each a small number). They are shown as
+// choice controls with the id "private:<name>": their choices are numbered 0, 1, 2..., set
+// and read at /effect/private_data/<name>/data. They are not subscribed to (private data
+// sends no changes); they are re-read after each change and after a preset loads.
+
+pub const PRIVATE_PREFIX: &str = "private:";
+
+/// (string_value, normalized, real_value) of a private choice for a stored value.
+fn private_state(c: &Control, v: Value) -> (String, f64, Value) {
+    let idx = v.as_f64().map(|f| f as usize).unwrap_or(0);
+    let n = c.string_values.len().max(1);
+    let s = c.string_values.get(idx).cloned().unwrap_or_else(|| v.to_string());
+    let norm = if n > 1 { idx.min(n - 1) as f64 / (n - 1) as f64 } else { 0.0 };
+    (s, norm, Value::from(idx as u64))
+}
+
+/// A private-data entry as a choice control, read now: `choices[i]` is stored as i.
+pub fn private_choice(client: &mut Client, name: &str, label: &str, choices: &[&str]) -> Result<Control> {
+    let mut c = Control {
+        id: format!("{PRIVATE_PREFIX}{name}"),
+        name: label.to_string(),
+        string_value: String::new(),
+        normalized: 0.0,
+        real_value: Value::from(0u64),
+        string_values: choices.iter().map(|s| s.to_string()).collect(),
+        real_values: (0..choices.len()).map(|i| Value::from(i as u64)).collect(),
+        discrete: true,
+        automatable: false,
+        visibility: "private".into(),
+    };
+    let (s, n, rv) = read_back(client, &c)?;
+    c.string_value = s;
+    c.normalized = n;
+    c.real_value = rv;
+    Ok(c)
 }
 
 /// A preset, from "/presets/plugins/<plugin_id>/presets/<uid>" (captures/ws-003).
