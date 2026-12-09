@@ -1,5 +1,5 @@
 //! The controls dialog: a native, screen-reader-friendly window listing the controls of
-//! Paradise Guitar Studio, modelled on OSARA's Parameters dialog (osara/src/paramsUi.cpp):
+//! a supported UA plug-in, modelled on OSARA's Parameters dialog (osara/src/paramsUi.cpp):
 //!
 //!   Controls (tree)   "Ratio, 2:1", "Input, -24 dB", ...   arrows move and open branches,
 //!                     Ctrl+Left/Right change the value
@@ -89,6 +89,8 @@ struct Dialog {
     picker: Option<Picker>,
     /// A preset chosen in the box, waiting for PRESET_DELAY before loading.
     preset_pending: Option<(String, std::time::Instant)>,
+    /// Which supported plug-in this is (which tree, summary and slot keys).
+    plugin: profile::Plugin,
     /// The lines of the list.
     shown: Vec<Row>,
     current: Option<usize>,
@@ -419,6 +421,7 @@ fn create(target: TargetFx, loaded: Loaded) -> windows::core::Result<()> {
             picker: None,
             preset_pending: None,
             target,
+            plugin: profile::Plugin::from_id(&info.plugin_id).unwrap_or(profile::Plugin::Paradise),
             info,
             controls,
             shown: Vec::new(),
@@ -478,7 +481,7 @@ impl Dialog {
             })
             .map(|(r, _)| r.key(&self.controls))
             .collect();
-        self.shown = profile::rows(&self.controls, &filter);
+        self.shown = profile::rows(self.plugin, &self.controls, &filter);
         self.items.clear();
         unsafe {
             SendMessageW(self.list, WM_SETREDRAW, WPARAM(0), LPARAM(0));
@@ -653,9 +656,12 @@ impl Dialog {
                 None => return Some("This slot has no on/off switch.".into()),
             },
             SlotKey::Empty => self.session.adjust(&slot_id, Adjust::Min, Origin::List),
+            SlotKey::Move(_) if !self.plugin.can_move_effects() => {
+                return Some("This plug-in's pedals can't be moved between slots.".into());
+            }
             SlotKey::Move(d) => {
                 let to = slot.n as i32 + d;
-                if !(1..=profile::SLOTS as i32).contains(&to) {
+                if !(1..=slot.section.slots() as i32).contains(&to) {
                     return Some(format!(
                         "Already the {} slot of {}.",
                         if d < 0 { "first" } else { "last" },
@@ -673,7 +679,7 @@ impl Dialog {
     /// `announce`: raise the slider's value-change event so the screen reader speaks it.
     fn update_control(&mut self, control: Control, announce: bool) -> bool {
         let Some(i) = self.controls.iter().position(|c| c.id == control.id) else { return false };
-        let structural = profile::is_structural(&control.id)
+        let structural = profile::is_structural(self.plugin, &control.id)
             && self.controls[i].string_value != control.string_value;
         self.controls[i] = control;
         if Some(i) == self.current {
@@ -994,7 +1000,7 @@ impl Dialog {
     }
 
     fn chain_summary(&self) -> String {
-        profile::chain_summary(&self.controls)
+        profile::chain_summary(self.plugin, &self.controls)
     }
 }
 
@@ -1024,19 +1030,23 @@ impl Dialog {
         within(self.hwnd).then_some(self.hwnd)
     }
 
-    /// Enter on an item: open the picker if the item is a choice UA describes (effects,
-    /// amps, cabs). Returns false if there is nothing to pick here.
+    /// Enter on an item: open the picker on a slot, on a top-level choice with several
+    /// options (amp, cab), or on any choice UA describes. Returns false if there is nothing to pick here.
     fn open_picker(&mut self) -> windows::core::Result<bool> {
         let Some(row) = self.selected_row().cloned() else { return Ok(false) };
         let Some(ci) = row.control else { return Ok(false) };
         let c = self.controls[ci].clone();
-        if !c.is_choice() || !c.string_values.iter().any(|v| self.catalog.contains_key(v)) {
+        // UA describes Paradise's effects, amps and cabs; Electra's page has no descriptions,
+        // so its slots and amp model get a plain list of the choices.
+        let described = c.string_values.iter().any(|v| self.catalog.contains_key(v));
+        let plain = row.slot.is_some() || (row.depth == 0 && c.string_values.len() > 2);
+        if !c.is_choice() || !(described || plain) {
             return Ok(false);
         }
         // Which slot holds each effect, for "in slot N".
         let mut used_in: std::collections::HashMap<String, u8> = std::collections::HashMap::new();
         if let Some(slot) = row.slot {
-            for n in 1..=profile::SLOTS {
+            for n in 1..=slot.section.slots() {
                 if n == slot.n {
                     continue;
                 }

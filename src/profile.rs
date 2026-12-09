@@ -1,5 +1,6 @@
-//! What the Controls tree shows. The extension supports Paradise Guitar Studio only (other
-//! UA plug-ins are left to REAPER's and OSARA's own parameter access).
+//! What the Controls tree shows, per supported plug-in (other UA plug-ins are left to
+//! REAPER's and OSARA's own parameter access): Paradise Guitar Studio 1 and 2, and
+//! Electra 88 Vintage Keys (see electra_rows).
 //!
 //! Paradise Guitar Studio 1 and 2: only what is in use, in signal order (Input, Pre-FX, Amp, Cab,
 //! Post-FX, Output, Tuner). Everything here comes from the control dump (captures/ws-002)
@@ -21,11 +22,38 @@ pub const PARADISE_2: &str = "uaudio_paradise_guitar_studio_v2";
 /// the same ids and names and the same choice lists minus the newer amps, cabs and effects
 /// (captures/ws-016.json), so it gets the same tree.
 pub const PARADISE_1: &str = "uaudio_paradise_guitar_studio";
+/// Electra 88 Vintage Keys (captures/ws-018.json).
+pub const ELECTRA: &str = "uaudio_electra";
+
+/// The supported plug-ins, each with its own tree.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Plugin {
+    Paradise,
+    Electra,
+}
+
+impl Plugin {
+    pub fn from_id(plugin_id: &str) -> Option<Plugin> {
+        match plugin_id {
+            PARADISE_1 | PARADISE_2 => Some(Plugin::Paradise),
+            ELECTRA => Some(Plugin::Electra),
+            _ => None,
+        }
+    }
+
+    /// Whether effects can be moved between slots (Ctrl+Up/Down). Electra's page has no
+    /// way to drag pedals, and its first slot takes different effects from the others.
+    pub fn can_move_effects(self) -> bool {
+        self == Plugin::Paradise
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Section {
     Pre,
     Post,
+    /// Electra's three pedal slots.
+    Pedals,
 }
 
 impl Section {
@@ -34,13 +62,15 @@ impl Section {
         match self {
             Section::Pre => "prefx",
             Section::Post => "postfx",
+            Section::Pedals => "pedal_fx",
         }
     }
-    /// How the plug-in names the section in control names ("PreFX Gold Overdrive Drive").
+    /// How Paradise names the section in control names ("PreFX Gold Overdrive Drive").
     fn in_names(self) -> &'static str {
         match self {
             Section::Pre => "PreFX",
             Section::Post => "PostFX",
+            Section::Pedals => "",
         }
     }
     /// How we say it.
@@ -48,11 +78,17 @@ impl Section {
         match self {
             Section::Pre => "Pre-FX",
             Section::Post => "Post-FX",
+            Section::Pedals => "Pedals",
+        }
+    }
+    /// How many slots it has.
+    pub fn slots(self) -> u8 {
+        match self {
+            Section::Pre | Section::Post => 5,
+            Section::Pedals => 3,
         }
     }
 }
-
-pub const SLOTS: u8 = 5;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Slot {
@@ -92,34 +128,50 @@ impl Row {
     }
 }
 
-/// Whether this UA plug-in id is one we support (Paradise Guitar Studio, version 1 or 2).
+/// Whether this UA plug-in id is one we support.
 pub fn is_supported(plugin_id: &str) -> bool {
-    plugin_id == PARADISE_2 || plugin_id == PARADISE_1
+    Plugin::from_id(plugin_id).is_some()
 }
 
-/// The items to show: the Paradise tree, or with a filter a flat list of every control whose
+/// The items to show: the plug-in's tree, or with a filter a flat list of every control whose
 /// name contains it.
-pub fn rows(controls: &[Control], filter: &str) -> Vec<Row> {
+pub fn rows(plugin: Plugin, controls: &[Control], filter: &str) -> Vec<Row> {
     if !filter.is_empty() {
         return (0..controls.len())
             .filter(|&i| controls[i].name.to_lowercase().contains(filter))
             .map(|i| Row::plain(i, 0))
             .collect();
     }
-    paradise_rows(controls)
+    match plugin {
+        Plugin::Paradise => paradise_rows(controls),
+        Plugin::Electra => electra_rows(controls),
+    }
 }
 
 /// Whether a change to this control changes which items are shown.
-pub fn is_structural(id: &str) -> bool {
-    id == "amp" || id == "tempo_source" || slot_of(id).is_some()
+pub fn is_structural(plugin: Plugin, id: &str) -> bool {
+    match plugin {
+        Plugin::Paradise => id == "amp" || id == "tempo_source" || slot_of(id).is_some(),
+        Plugin::Electra => {
+            matches!(id, "amp_model" | "tape_echo_sync" | "studio_delay_sync") || slot_of(id).is_some()
+        }
+    }
 }
 
-/// "prefx_3" -> (Pre, 3).
+/// The whole chain in one sentence (Ctrl+Shift+C).
+pub fn chain_summary(plugin: Plugin, controls: &[Control]) -> String {
+    match plugin {
+        Plugin::Paradise => paradise_summary(controls),
+        Plugin::Electra => electra_summary(controls),
+    }
+}
+
+/// "prefx_3" -> (Pre, 3); "pedal_fx_2" -> (Pedals, 2).
 pub fn slot_of(id: &str) -> Option<(Section, u8)> {
-    for s in [Section::Pre, Section::Post] {
+    for s in [Section::Pre, Section::Post, Section::Pedals] {
         if let Some(n) = id.strip_prefix(s.id()).and_then(|r| r.strip_prefix('_')) {
             if let Ok(n) = n.parse::<u8>() {
-                if (1..=SLOTS).contains(&n) {
+                if (1..=s.slots()).contains(&n) {
                     return Some((s, n));
                 }
             }
@@ -210,7 +262,7 @@ fn section_rows(rows: &mut Vec<Row>, controls: &[Control], ix: &HashMap<&str, us
     if let Some(&i) = ix.get(format!("{}_output", s.id()).as_str()) {
         rows.push(Row::plain(i, 1));
     }
-    for n in 1..=SLOTS {
+    for n in 1..=s.slots() {
         let Some(&slot) = ix.get(format!("{}_{n}", s.id()).as_str()) else { continue };
         let power = ix.get(format!("{}_{n}_power", s.id()).as_str()).copied();
         rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1 });
@@ -259,14 +311,14 @@ pub fn row_text(controls: &[Control], row: &Row) -> String {
     }
 }
 
-/// The whole chain in one sentence, e.g.
+/// Paradise's chain, e.g.
 /// "Pre-FX: TS Overdrive, Gold Overdrive off. Amp: Beast '83, 4x12 Stripped GB. Post-FX: ...".
-pub fn chain_summary(controls: &[Control]) -> String {
+fn paradise_summary(controls: &[Control]) -> String {
     let ix = index(controls);
     let get = |id: &str| ix.get(id).map(|&i| &controls[i]);
     let section = |s: Section| {
         let mut parts = Vec::new();
-        for n in 1..=SLOTS {
+        for n in 1..=s.slots() {
             let Some(c) = get(&format!("{}_{n}", s.id())) else { continue };
             if is_empty_slot(c) {
                 continue;
@@ -291,6 +343,177 @@ pub fn chain_summary(controls: &[Control]) -> String {
     }
     amp.push('.');
     format!("{} {} {}", section(Section::Pre), amp, section(Section::Post))
+}
+
+// ------------------------------------------------------------------ Electra 88
+
+/// The id prefix of each pedal effect's knobs ("Wah" -> wah_cutoff, wah_speed...).
+fn electra_pedal_prefix(effect: &str) -> Option<&'static str> {
+    Some(match effect {
+        "Wah" => "wah_",
+        "Fil-Tron" => "filtron_",
+        "Compressor" => "compressor_",
+        "Phaser" => "phaser_",
+        "Chorus" => "chorus_",
+        "Spring Verb" => "spring_",
+        "Tape Echo" => "tape_echo_",
+        "Flanger" => "flanger_",
+        _ => return None,
+    })
+}
+
+/// The id prefix of each amp model's own controls (Direct has none).
+fn electra_amp_prefix(model: &str) -> Option<&'static str> {
+    Some(match model {
+        "Suitcase" => "suitcase_",
+        "Rotary Speaker" => "rotary_",
+        "Silver Double" => "double_",
+        _ => return None,
+    })
+}
+
+/// The studio rack: (spoken name, id prefix); each unit's on/off is <prefix>power.
+const ELECTRA_STUDIO: [(&str, &str); 5] = [
+    ("EQ", "studio_eq_"),
+    ("Compressor", "studio_comp_"),
+    ("Delay", "studio_delay_"),
+    ("Reverb", "studio_reverb_"),
+    ("Modulation", "studio_mod_"),
+];
+
+/// Controls never shown in the tree (the Filter still finds them): the on-screen keyboard's
+/// note trigger and the rotary speaker's animation angles.
+const ELECTRA_HIDDEN: [&str; 3] = ["ui_keyboard_trigger", "rotary_horn_angle", "rotary_drum_angle"];
+
+/// Of a delay's two time controls, the one in use: the note value when synced, else ms.
+fn electra_unused_time(controls: &[Control], ix: &HashMap<&str, usize>, id: &str) -> bool {
+    let synced = |sync: &str| ix.get(sync).is_some_and(|&i| controls[i].string_value == "On");
+    match id {
+        "tape_echo_time_ms" => synced("tape_echo_sync"),
+        "tape_echo_time_sync" => !synced("tape_echo_sync"),
+        "studio_delay_time" => synced("studio_delay_sync"),
+        "studio_delay_time_sync" => !synced("studio_delay_sync"),
+        _ => false,
+    }
+}
+
+/// Electra 88 as a tree, in signal order (from its page code: preamp and vibrato are shown
+/// with every amp model; each model adds its own panel):
+///   Piano                    response, tuning, sustain pedal and noises
+///   Pedals                   Slot 1..3 (slot 1: filters; 2 and 3: the others), each
+///                            holding its effect's knobs
+///   Preamp                   volume, treble, bass, vibrato
+///   Amp, Suitcase            (amp model) room level, then the model's own controls
+///   Studio                   EQ, Compressor, Delay, Reverb, Modulation, each with its on/off
+///                            and its knobs
+///   Output
+/// The tape echo and studio delay show only the time control in use (synced or ms).
+fn electra_rows(controls: &[Control]) -> Vec<Row> {
+    let ix = index(controls);
+    let id = |name: &str| ix.get(name).copied();
+    let mut rows = Vec::new();
+    let add = |rows: &mut Vec<Row>, ids: &[&str], depth: u8| {
+        for name in ids {
+            if let Some(&i) = ix.get(name) {
+                rows.push(Row::plain(i, depth));
+            }
+        }
+    };
+    // Every control whose id starts with `prefix`, in the plug-in's order, except `skip`.
+    let with_prefix = |rows: &mut Vec<Row>, prefix: &str, skip: &[&str], depth: u8, strip: &str| {
+        for (i, c) in controls.iter().enumerate() {
+            if c.id.starts_with(prefix)
+                && !skip.contains(&c.id.as_str())
+                && !ELECTRA_HIDDEN.contains(&c.id.as_str())
+                && !electra_unused_time(controls, &ix, &c.id)
+            {
+                let label = c.name.strip_prefix(strip).map(str::to_string);
+                rows.push(Row { control: Some(i), label, slot: None, depth });
+            }
+        }
+    };
+
+    rows.push(Row::heading("Piano", None));
+    add(
+        &mut rows,
+        &[
+            "sensitivity",
+            "dynamics",
+            "velocity_shape",
+            "velocity_s_curve",
+            "release_level",
+            "tuning_condition",
+            "tuning_stretch",
+            "tuning",
+            "ua_standard_master_tuning_offset",
+            "keyboard_noise_floor",
+            "sustain_pedal_type",
+            "sustain_pedal_noise_velocity",
+            "sustain_pedal_noise_volume",
+            "modwheel_destination",
+        ],
+        1,
+    );
+
+    rows.push(Row::heading("Pedals", None));
+    let s = Section::Pedals;
+    for n in 1..=s.slots() {
+        let Some(slot) = id(&format!("{}_{n}", s.id())) else { continue };
+        let power = id(&format!("{}_{n}_power", s.id()));
+        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1 });
+        if let Some(prefix) = electra_pedal_prefix(&controls[slot].string_value) {
+            with_prefix(&mut rows, prefix, &[], 2, "");
+        }
+    }
+
+    rows.push(Row::heading("Preamp", None));
+    add(
+        &mut rows,
+        &["preamp_volume", "preamp_treble", "preamp_bass", "vibrato_enable", "vibrato_speed", "vibrato_intensity"],
+        1,
+    );
+
+    rows.push(Row::heading("Amp", id("amp_model")));
+    add(&mut rows, &["room_level"], 1);
+    if let Some(prefix) = id("amp_model").and_then(|a| electra_amp_prefix(&controls[a].string_value)) {
+        with_prefix(&mut rows, prefix, &[], 1, "");
+    }
+
+    rows.push(Row::heading("Studio", None));
+    for (name, prefix) in ELECTRA_STUDIO {
+        let power_id = format!("{prefix}power");
+        rows.push(Row { control: id(&power_id), label: Some(name.to_string()), slot: None, depth: 1 });
+        with_prefix(&mut rows, prefix, &[power_id.as_str()], 2, "Studio ");
+    }
+
+    rows.push(Row::heading("Output", None));
+    add(&mut rows, &["output"], 1);
+    rows
+}
+
+/// Electra's chain, e.g. "Pedals: Wah, Phaser off. Amp: Suitcase. Studio: EQ, Compressor."
+fn electra_summary(controls: &[Control]) -> String {
+    let ix = index(controls);
+    let get = |id: &str| ix.get(id).map(|&i| &controls[i]);
+    let s = Section::Pedals;
+    let mut pedals = Vec::new();
+    for n in 1..=s.slots() {
+        let Some(c) = get(&format!("{}_{n}", s.id())) else { continue };
+        if is_empty_slot(c) {
+            continue;
+        }
+        let off = get(&format!("{}_{n}_power", s.id())).is_some_and(is_off);
+        pedals.push(if off { format!("{} off", c.string_value) } else { c.string_value.clone() });
+    }
+    let pedals = if pedals.is_empty() { "none".to_string() } else { pedals.join(", ") };
+    let amp = get("amp_model").map(|a| a.string_value.clone()).unwrap_or_default();
+    let studio: Vec<&str> = ELECTRA_STUDIO
+        .iter()
+        .filter(|(_, p)| get(&format!("{p}power")).is_some_and(|c| !is_off(c)))
+        .map(|(n, _)| *n)
+        .collect();
+    let studio = if studio.is_empty() { "all off".to_string() } else { studio.join(", ") };
+    format!("Pedals: {pedals}. Amp: {amp}. Studio: {studio}.")
 }
 
 #[cfg(test)]
@@ -325,9 +548,9 @@ mod tests {
     fn paradise_layout() {
         let Some(controls) = paradise_controls() else { return };
         assert_eq!(controls.len(), 643);
-        let rows = rows(&controls, "");
+        let rows = rows(Plugin::Paradise, &controls, "");
         let text: Vec<String> = rows.iter().map(|r| row_text(&controls, r)).collect();
-        println!("{} rows\n{}", rows.len(), chain_summary(&controls));
+        println!("{} rows\n{}", rows.len(), chain_summary(Plugin::Paradise, &controls));
         // State in the dump: Pre-FX slot 3 Gold Overdrive (off), amp Beast '83.
         for (r, t) in rows.iter().zip(&text) {
             println!("{}{t}", "    ".repeat(r.depth as usize));
@@ -341,19 +564,19 @@ mod tests {
         assert!(!text.iter().any(|t| t.starts_with("Dream ")));
         assert!(!text.iter().any(|t| t.starts_with("Control 01")));
         // Filter reaches everything.
-        assert!(super::rows(&controls, "dream").len() >= 12);
+        assert!(super::rows(Plugin::Paradise, &controls, "dream").len() >= 12);
     }
 
     /// Paradise Guitar Studio version 1 (captures/ws-016.json, crawled 2026-12-09 from the
     /// default preset): same tree, minus what only version 2 has.
     #[test]
     fn paradise_1_layout() {
-        assert!(is_supported(PARADISE_1) && is_supported(PARADISE_2) && !is_supported("uaudio_176"));
+        assert!(is_supported(PARADISE_1) && is_supported(PARADISE_2) && is_supported(ELECTRA) && !is_supported("uaudio_176"));
         let Some(controls) = crawl_controls("ws-016.json") else { return };
         assert_eq!(controls.len(), 499);
-        let rows = rows(&controls, "");
+        let rows = rows(Plugin::Paradise, &controls, "");
         let text: Vec<String> = rows.iter().map(|r| row_text(&controls, r)).collect();
-        println!("{} rows\n{}", rows.len(), chain_summary(&controls));
+        println!("{} rows\n{}", rows.len(), chain_summary(Plugin::Paradise, &controls));
         for (r, t) in rows.iter().zip(&text) {
             println!("{}{t}", "    ".repeat(r.depth as usize));
         }
@@ -361,5 +584,48 @@ mod tests {
             assert!(text.iter().any(|t| t.starts_with(heading)), "no {heading}");
         }
         assert!(!text.iter().any(|t| t.starts_with("Control 01")));
+    }
+
+    /// Electra 88 (captures/ws-018.json, crawled 2026-12-09). State in the crawl: pedals Wah,
+    /// Phaser, Compressor (all off); amp Suitcase; studio EQ and Compressor on; both delays
+    /// synced.
+    #[test]
+    fn electra_layout() {
+        assert_eq!(Plugin::from_id(ELECTRA), Some(Plugin::Electra));
+        let Some(controls) = crawl_controls("ws-018.json") else { return };
+        let rows = rows(Plugin::Electra, &controls, "");
+        let text: Vec<String> = rows.iter().map(|r| row_text(&controls, r)).collect();
+        println!("{} rows\n{}", rows.len(), chain_summary(Plugin::Electra, &controls));
+        for (r, t) in rows.iter().zip(&text) {
+            println!("{}{t}", "    ".repeat(r.depth as usize));
+        }
+        let pos = |s: &str| text.iter().position(|t| t.starts_with(s)).unwrap_or_else(|| panic!("no {s}"));
+        // Top level, in order.
+        let tops: Vec<&str> = rows.iter().zip(&text).filter(|(r, _)| r.depth == 0).map(|(_, t)| t.as_str()).collect();
+        assert_eq!(tops, ["Piano", "Pedals", "Preamp", "Amp, Suitcase", "Studio", "Output"]);
+        // Pedal slots hold their effect's knobs.
+        let s1 = pos("Slot 1");
+        assert_eq!(text[s1], "Slot 1, Wah, off");
+        assert_eq!(rows[s1].depth, 1);
+        assert!(text[s1 + 1].starts_with("Wah ") && rows[s1 + 1].depth == 2);
+        assert_eq!(text[pos("Slot 3")], "Slot 3, Compressor, off");
+        // Only the chosen amp model's controls.
+        assert!(text.iter().any(|t| t.starts_with("Suitcase Mic Width")));
+        assert!(!text.iter().any(|t| t.starts_with("Rotary ") || t.starts_with("Double ")));
+        // Studio units say on/off and drop "Studio " from their knobs.
+        assert_eq!(text[pos("EQ, ")], "EQ, On");
+        assert!(text.iter().any(|t| t.starts_with("EQ Low Gain, ")));
+        assert_eq!(text[pos("Delay, ")], "Delay, Off");
+        // Synced delays show the note value, not the ms time.
+        assert!(text.iter().any(|t| t.starts_with("Delay Time Sync, ")));
+        assert!(!text.iter().any(|t| t.starts_with("Delay Time, ")));
+        // Hidden controls.
+        assert!(!text.iter().any(|t| t.starts_with("UI Keyboard Trigger") || t.contains("Angle")));
+        assert_eq!(
+            chain_summary(Plugin::Electra, &controls),
+            "Pedals: Wah off, Phaser off, Compressor off. Amp: Suitcase. Studio: EQ, Compressor."
+        );
+        // Every control is still reachable with the filter.
+        assert_eq!(super::rows(Plugin::Electra, &controls, "angle").len(), 2);
     }
 }

@@ -7,10 +7,10 @@ A REAPER extension that gives screen reader users access to Universal Audio's co
 Supported now:
 
 - **Paradise Guitar Studio** and **Paradise Guitar Studio 2**: the whole chain as a tree in signal order, effect slots, amp and cab choice, presets with UA's preset search, and the tuner.
+- **Electra 88 Vintage Keys**: piano, three pedal slots, preamp, amp model and studio effects rack as a tree, with presets. Most of these controls (pedal choice, amp model, the studio rack's switches and EQ, the piano settings) aren't exposed to REAPER at all.
 
 The goal is to add other complex UA plug-ins, one at a time, each with an interface shaped like the plug-in. Candidates, from a survey of the installed UA plug-ins:
 
-- **Electra 88 Vintage Keys**: three pedal slots, switchable amp and speaker models, and a studio effects rack. Much of the Paradise work carries over.
 - **Anthem Synth**: its 16-step sequencer, as a step grid.
 - **Opal Morphing Synth**: its multi-segment envelopes.
 
