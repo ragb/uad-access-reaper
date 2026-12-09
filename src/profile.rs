@@ -24,12 +24,15 @@ pub const PARADISE_2: &str = "uaudio_paradise_guitar_studio_v2";
 pub const PARADISE_1: &str = "uaudio_paradise_guitar_studio";
 /// Electra 88 Vintage Keys (captures/ws-018.json).
 pub const ELECTRA: &str = "uaudio_electra";
+/// Waterfall B3 Organ (captures/ws-023.json).
+pub const WATERFALL: &str = "uaudio_waterfall_b3";
 
 /// The supported plug-ins, each with its own tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Plugin {
     Paradise,
     Electra,
+    Waterfall,
 }
 
 impl Plugin {
@@ -37,6 +40,7 @@ impl Plugin {
         match plugin_id {
             PARADISE_1 | PARADISE_2 => Some(Plugin::Paradise),
             ELECTRA => Some(Plugin::Electra),
+            WATERFALL => Some(Plugin::Waterfall),
             _ => None,
         }
     }
@@ -109,14 +113,17 @@ pub struct Row {
     pub label: Option<String>,
     pub slot: Option<Slot>,
     pub depth: u8,
+    /// Controls a heading sums up in its text, in order (Waterfall's drawbar registrations:
+    /// "Upper, 888 000 000"). Typing digits on such a heading sets them all.
+    pub summary: Vec<usize>,
 }
 
 impl Row {
     fn plain(control: usize, depth: u8) -> Row {
-        Row { control: Some(control), label: None, slot: None, depth }
+        Row { control: Some(control), label: None, slot: None, depth, summary: Vec::new() }
     }
     fn heading(name: &str, control: Option<usize>) -> Row {
-        Row { control, label: Some(name.to_string()), slot: None, depth: 0 }
+        Row { control, label: Some(name.to_string()), slot: None, depth: 0, summary: Vec::new() }
     }
     /// Identifies the item across rebuilds (to keep the selection and what is expanded).
     pub fn key(&self, controls: &[Control]) -> String {
@@ -145,6 +152,7 @@ pub fn rows(plugin: Plugin, controls: &[Control], filter: &str) -> Vec<Row> {
     match plugin {
         Plugin::Paradise => paradise_rows(controls),
         Plugin::Electra => electra_rows(controls),
+        Plugin::Waterfall => waterfall_rows(controls),
     }
 }
 
@@ -155,6 +163,7 @@ pub fn is_structural(plugin: Plugin, id: &str) -> bool {
         Plugin::Electra => {
             matches!(id, "amp_model" | "tape_echo_sync" | "studio_delay_sync" | "studio_eq_post_comp") || slot_of(id).is_some()
         }
+        Plugin::Waterfall => matches!(id, "rotary_enable" | "split_enable"),
     }
 }
 
@@ -163,6 +172,7 @@ pub fn chain_summary(plugin: Plugin, controls: &[Control]) -> String {
     match plugin {
         Plugin::Paradise => paradise_summary(controls),
         Plugin::Electra => electra_summary(controls),
+        Plugin::Waterfall => waterfall_summary(controls),
     }
 }
 
@@ -265,7 +275,7 @@ fn section_rows(rows: &mut Vec<Row>, controls: &[Control], ix: &HashMap<&str, us
     for n in 1..=s.slots() {
         let Some(&slot) = ix.get(format!("{}_{n}", s.id()).as_str()) else { continue };
         let power = ix.get(format!("{}_{n}_power", s.id()).as_str()).copied();
-        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1 });
+        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1, summary: Vec::new() });
         let effect = &controls[slot].string_value;
         if effect == "None" || effect.is_empty() {
             continue;
@@ -275,7 +285,7 @@ fn section_rows(rows: &mut Vec<Row>, controls: &[Control], ix: &HashMap<&str, us
         for (i, c) in controls.iter().enumerate() {
             if c.name.starts_with(&prefix) {
                 let label = c.name.strip_prefix(&strip).unwrap_or(&c.name).to_string();
-                rows.push(Row { control: Some(i), label: Some(label), slot: None, depth: 2 });
+                rows.push(Row { control: Some(i), label: Some(label), slot: None, depth: 2, summary: Vec::new() });
             }
         }
     }
@@ -293,7 +303,11 @@ fn is_off(c: &Control) -> bool {
 /// or just "Input".
 pub fn row_text(controls: &[Control], row: &Row) -> String {
     let Some(ci) = row.control else {
-        return row.label.clone().unwrap_or_default();
+        let label = row.label.clone().unwrap_or_default();
+        if row.summary.is_empty() {
+            return label;
+        }
+        return format!("{label}, {}", registration_text(controls, &row.summary));
     };
     let c = &controls[ci];
     match row.slot {
@@ -309,6 +323,26 @@ pub fn row_text(controls: &[Control], row: &Row) -> String {
         }
         None => format!("{}, {}", row.label.as_deref().unwrap_or(&c.name), c.string_value),
     }
+}
+
+/// A drawbar registration as organists write it, grouped like the drawbars' colours (nine
+/// drawbars: 2 brown, 4 white and black, 3 more; "88 8000 000"), with each digit apart so
+/// a screen reader says the digits, not one big number: "8 8, 8 0 0 0, 0 0 0".
+pub fn registration_text(controls: &[Control], bars: &[usize]) -> String {
+    let digits: Vec<&str> = bars.iter().map(|&i| controls[i].string_value.as_str()).collect();
+    let groups: Vec<&[&str]> = if digits.len() == 9 {
+        vec![&digits[..2], &digits[2..6], &digits[6..]]
+    } else {
+        vec![&digits[..]]
+    };
+    groups.iter().map(|g| g.join(" ")).collect::<Vec<_>>().join(", ")
+}
+
+/// The digits of a typed registration ("888000000", "88 8000 000", "8,8,8"): one per
+/// drawbar, 0 to 8. None unless there is exactly one digit per drawbar.
+pub fn parse_registration(text: &str, bars: usize) -> Option<Vec<u8>> {
+    let digits: Vec<u8> = text.chars().filter(|c| !c.is_whitespace() && *c != ',' && *c != '-').map(|c| c.to_digit(10).map(|d| d as u8)).collect::<Option<_>>()?;
+    (digits.len() == bars && digits.iter().all(|&d| d <= 8)).then_some(digits)
 }
 
 /// Paradise's chain, e.g.
@@ -440,7 +474,7 @@ fn electra_rows(controls: &[Control]) -> Vec<Row> {
                 && !electra_unused_time(controls, &ix, &c.id)
             {
                 let label = c.name.strip_prefix(strip).map(str::to_string);
-                rows.push(Row { control: Some(i), label, slot: None, depth });
+                rows.push(Row { control: Some(i), label, slot: None, depth, summary: Vec::new() });
             }
         }
     };
@@ -472,7 +506,7 @@ fn electra_rows(controls: &[Control]) -> Vec<Row> {
     for n in 1..=s.slots() {
         let Some(slot) = id(&format!("{}_{n}", s.id())) else { continue };
         let power = id(&format!("{}_{n}_power", s.id()));
-        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1 });
+        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1, summary: Vec::new() });
         if let Some(prefix) = electra_pedal_prefix(&controls[slot].string_value) {
             with_prefix(&mut rows, prefix, &[], 2, "");
         }
@@ -494,7 +528,7 @@ fn electra_rows(controls: &[Control]) -> Vec<Row> {
     rows.push(Row::heading("Studio", None));
     for (name, prefix) in electra_studio_order(controls, &ix) {
         let power_id = format!("{prefix}power");
-        rows.push(Row { control: id(&power_id), label: Some(name.to_string()), slot: None, depth: 1 });
+        rows.push(Row { control: id(&power_id), label: Some(name.to_string()), slot: None, depth: 1, summary: Vec::new() });
         with_prefix(&mut rows, prefix, &[power_id.as_str()], 2, "Studio ");
     }
 
@@ -526,6 +560,143 @@ fn electra_summary(controls: &[Control]) -> String {
         .collect();
     let studio = if studio.is_empty() { "all off".to_string() } else { studio.join(", ") };
     format!("Pedals: {pedals}. Amp: {amp}. Studio: {studio}.")
+}
+
+// ------------------------------------------------------------------ Waterfall B3
+
+/// The drawbars of each manual, in the order they stand on the organ (16' to 1').
+const WATERFALL_UPPER: [&str; 9] = [
+    "drawbar_u_16", "drawbar_u_513", "drawbar_u_8", "drawbar_u_4", "drawbar_u_223", "drawbar_u_2", "drawbar_u_135",
+    "drawbar_u_113", "drawbar_u_1",
+];
+const WATERFALL_LOWER: [&str; 9] = [
+    "drawbar_l_16", "drawbar_l_513", "drawbar_l_8", "drawbar_l_4", "drawbar_l_223", "drawbar_l_2", "drawbar_l_135",
+    "drawbar_l_113", "drawbar_l_1",
+];
+const WATERFALL_PEDAL: [&str; 2] = ["drawbar_p_16", "drawbar_p_8"];
+
+/// Waterfall B3 as a tree. Only the playing controls are REAPER parameters; the setup
+/// (split, transpose, MIDI channels, mics, preamp tone, tuning, noises) is reachable only
+/// here. Hidden: the on-screen keyboard's trigger and the rotary start angles.
+///   Upper, 8 8, 8 0 0 0, 0 0 0   (registration; typing 9 digits sets them) the 9 drawbars
+///   Lower, ...                    likewise
+///   Pedal, 8 4                    the 2 pedal drawbars
+///   Vibrato and Percussion
+///   Tone                          volume switch, preamp tone, swell pedal, reverb
+///   Rotary, ROTARY                (rotary_enable) its controls and mics, unless DIRECT
+///   Keyboard                      split (key and swap only when on), transpose, MIDI channels,
+///                                 sustain pedal function
+///   Tuning and Noises
+///   Output
+fn waterfall_rows(controls: &[Control]) -> Vec<Row> {
+    let ix = index(controls);
+    let id = |name: &str| ix.get(name).copied();
+    let is = |name: &str, value: &str| id(name).is_some_and(|i| controls[i].string_value == value);
+    let mut rows = Vec::new();
+    let add = |rows: &mut Vec<Row>, ids: &[&str], depth: u8| {
+        for name in ids {
+            if let Some(&i) = ix.get(name) {
+                rows.push(Row::plain(i, depth));
+            }
+        }
+    };
+    for (name, bars) in [("Upper", &WATERFALL_UPPER[..]), ("Lower", &WATERFALL_LOWER[..]), ("Pedal", &WATERFALL_PEDAL[..])] {
+        let summary: Vec<usize> = bars.iter().filter_map(|b| id(b)).collect();
+        let complete = summary.len() == bars.len();
+        rows.push(Row { summary: if complete { summary } else { Vec::new() }, ..Row::heading(name, None) });
+        add(&mut rows, bars, 1);
+    }
+
+    rows.push(Row::heading("Vibrato and Percussion", None));
+    add(
+        &mut rows,
+        &["vib_upper", "vib_lower", "vib_chor_select", "perc_enable", "perc_volume", "perc_decay", "perc_harmonic"],
+        1,
+    );
+
+    rows.push(Row::heading("Tone", None));
+    add(&mut rows, &["vol_switch", "preamp_tone", "swell_pedal", "reverb"], 1);
+
+    rows.push(Row::heading("Rotary", id("rotary_enable")));
+    if !is("rotary_enable", "DIRECT") {
+        add(
+            &mut rows,
+            &[
+                "rotary_speed",
+                "rotary_volume",
+                "rotary_drive",
+                "rotary_mic_level",
+                "mic_balance",
+                "horn_mic",
+                "horn_position",
+                "drum_mic",
+                "drum_position",
+                "pulley_position",
+                "belt_tension_horn",
+                "belt_tension_drum",
+                "rotary_mechanicals",
+            ],
+            1,
+        );
+    }
+
+    rows.push(Row::heading("Keyboard", None));
+    add(&mut rows, &["split_enable"], 1);
+    if is("split_enable", "On") {
+        add(&mut rows, &["split_key", "split_swap"], 1);
+    }
+    add(
+        &mut rows,
+        &["transpose_upper", "transpose_lower", "upper_midi_ch", "lower_midi_ch", "pedals_midi_ch", "cc64_function"],
+        1,
+    );
+
+    rows.push(Row::heading("Tuning and Noises", None));
+    add(
+        &mut rows,
+        &["master_tune", "ua_standard_master_tuning_offset", "organ_noise_floor_enable", "organ_mechanicals", "organ_key_thuds"],
+        1,
+    );
+
+    rows.push(Row::heading("Output", None));
+    add(&mut rows, &["master_output"], 1);
+    rows
+}
+
+/// Waterfall's sound in one sentence, e.g. "Upper 8 8, 8 0 0 0, 0 0 0. Lower ... Pedal 8 4.
+/// Vibrato C-3, upper. Percussion 3rd, soft, fast. Rotary slow."
+fn waterfall_summary(controls: &[Control]) -> String {
+    let ix = index(controls);
+    let get = |id: &str| ix.get(id).map(|&i| &controls[i]);
+    let val = |id: &str| get(id).map(|c| c.string_value.clone()).unwrap_or_default();
+    let on = |id: &str| get(id).is_some_and(|c| c.string_value == "On");
+    let mut parts = Vec::new();
+    for (name, bars) in [("Upper", &WATERFALL_UPPER[..]), ("Lower", &WATERFALL_LOWER[..]), ("Pedal", &WATERFALL_PEDAL[..])] {
+        let idx: Vec<usize> = bars.iter().filter_map(|b| ix.get(b).copied()).collect();
+        if idx.len() == bars.len() {
+            parts.push(format!("{name} {}", registration_text(controls, &idx)));
+        }
+    }
+    let manuals: Vec<&str> = [("vib_upper", "upper"), ("vib_lower", "lower")].iter().filter(|(id, _)| on(id)).map(|(_, m)| *m).collect();
+    parts.push(if manuals.is_empty() {
+        "Vibrato off".to_string()
+    } else {
+        format!("Vibrato {}, {}", val("vib_chor_select"), manuals.join(" and "))
+    });
+    parts.push(if on("perc_enable") {
+        format!("Percussion {}, {}, {}", val("perc_harmonic"), val("perc_volume").to_lowercase(), val("perc_decay").to_lowercase())
+    } else {
+        "Percussion off".to_string()
+    });
+    parts.push(if val("rotary_enable") == "DIRECT" {
+        "Rotary off, direct".to_string()
+    } else {
+        format!("Rotary {}", val("rotary_speed").to_lowercase())
+    });
+    if on("split_enable") {
+        parts.push(format!("Split at {}", val("split_key")));
+    }
+    parts.join(". ") + "."
 }
 
 #[cfg(test)]
@@ -649,5 +820,58 @@ mod tests {
         );
         // Every control is still reachable with the filter.
         assert_eq!(super::rows(Plugin::Electra, &controls, "angle").len(), 2);
+    }
+
+    /// Waterfall B3 (captures/ws-023.json, crawled 2026-12-09). State in the crawl: upper
+    /// 888000000, lower 848000000, pedal 8 4; rotary on (slow); split off.
+    #[test]
+    fn waterfall_layout() {
+        assert_eq!(Plugin::from_id(WATERFALL), Some(Plugin::Waterfall));
+        let Some(controls) = crawl_controls("ws-023.json") else { return };
+        let rows = rows(Plugin::Waterfall, &controls, "");
+        let text: Vec<String> = rows.iter().map(|r| row_text(&controls, r)).collect();
+        println!("{} rows\n{}", rows.len(), chain_summary(Plugin::Waterfall, &controls));
+        for (r, t) in rows.iter().zip(&text) {
+            println!("{}{t}", "    ".repeat(r.depth as usize));
+        }
+        let tops: Vec<&str> = rows.iter().zip(&text).filter(|(r, _)| r.depth == 0).map(|(_, t)| t.as_str()).collect();
+        assert_eq!(
+            tops,
+            [
+                "Upper, 8 8, 8 0 0 0, 0 0 0",
+                "Lower, 8 4, 8 0 0 0, 0 0 0",
+                "Pedal, 8 4",
+                "Vibrato and Percussion",
+                "Tone",
+                "Rotary, ROTARY",
+                "Keyboard",
+                "Tuning and Noises",
+                "Output"
+            ]
+        );
+        let upper = rows.iter().position(|r| r.label.as_deref() == Some("Upper")).unwrap();
+        assert_eq!(rows[upper].summary.len(), 9);
+        assert!(text[upper + 1].starts_with("Upper 16, 8"));
+        // Rotary mics show while the rotary is on; split key only when the split is on.
+        assert!(text.iter().any(|t| t.starts_with("Horn Mic, ")));
+        assert!(text.iter().any(|t| t.starts_with("Split, Off")));
+        assert!(!text.iter().any(|t| t.starts_with("Split Key")));
+        // Hidden: the on-screen keyboard trigger and the rotary start angles.
+        assert!(!text.iter().any(|t| t.starts_with("UI Keyboard") || t.starts_with("Initial Angle")));
+        assert_eq!(
+            chain_summary(Plugin::Waterfall, &controls),
+            "Upper 8 8, 8 0 0 0, 0 0 0. Lower 8 4, 8 0 0 0, 0 0 0. Pedal 8 4. Vibrato C-3, upper. \
+             Percussion 3rd, soft, fast. Rotary slow."
+        );
+    }
+
+    #[test]
+    fn registrations_typed() {
+        assert_eq!(parse_registration("888000000", 9), Some(vec![8, 8, 8, 0, 0, 0, 0, 0, 0]));
+        assert_eq!(parse_registration("88 8000 000", 9), Some(vec![8, 8, 8, 0, 0, 0, 0, 0, 0]));
+        assert_eq!(parse_registration("8,4", 2), Some(vec![8, 4]));
+        assert_eq!(parse_registration("88800000", 9), None); // eight digits
+        assert_eq!(parse_registration("888000009", 9), None); // 9 is not a drawbar setting
+        assert_eq!(parse_registration("loud", 9), None);
     }
 }
