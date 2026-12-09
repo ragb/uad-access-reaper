@@ -1,6 +1,6 @@
 # UAD Access for REAPER: user guide
 
-UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys and Waterfall B3 Organ; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
+UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys, Waterfall B3 Organ and Minimoog; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
 
 **This is an alpha version (0.0.2-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
 
@@ -20,6 +20,7 @@ This version gives you a controls window shaped like each supported plug-in:
 - **Paradise Guitar Studio:** the signal chain as a tree, where you change, move and switch effects, with presets, preset search and a spoken tuner. See "The Paradise tree".
 - **Electra 88 Vintage Keys:** the piano, pedals, preamp, amp and studio rack as a tree, where you change and switch pedals and choose the amp model, with presets. Many of these controls can't be reached from REAPER at all, because Electra doesn't expose them as parameters. See "The Electra 88 tree".
 - **Waterfall B3 Organ:** the drawbars as registrations you can read and type in one go, plus the organ's setup that REAPER can't reach (keyboard split, transpose, MIDI channels, preamp tone, rotary microphones, tuning and noises), with presets. See "The Waterfall B3 tree".
+- **Minimoog:** the front panel grouped as on the instrument, including the switches REAPER can't reach (oscillator modulation, oscillator 3 keyboard control, modulation sources, the feedback input, velocity and keyboard settings), with presets. See "The Minimoog tree".
 
 Other Universal Audio plug-ins aren't supported yet, and the actions ignore them. For those, use REAPER's and OSARA's own parameter access. Support for other complex UA plug-ins is planned; simple ones like compressors and EQs are already well covered by REAPER and OSARA.
 
@@ -27,7 +28,7 @@ Other Universal Audio plug-ins aren't supported yet, and the actions ignore them
 
 - REAPER 7 on Windows.
 - OSARA, which provides the speech.
-- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2, Electra 88 Vintage Keys or Waterfall B3 Organ.
+- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2, Electra 88 Vintage Keys, Waterfall B3 Organ or Minimoog.
 
 ## Installing
 
@@ -54,7 +55,7 @@ UAD Access adds three actions to REAPER's Action List. They have no keyboard sho
 
 The title names the plug-in and its track, for example "Paradise Guitar Studio 2, track 1 guitar - UAD Access". Tab and Shift+Tab move between these parts:
 
-- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree", "The Electra 88 tree" and "The Waterfall B3 tree" below).
+- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree", "The Electra 88 tree", "The Waterfall B3 tree" and "The Minimoog tree" below).
     - Up and Down arrows move between items. Right arrow opens a branch, Left arrow closes it or goes to its parent, as in any tree.
     - Ctrl+Right arrow and Ctrl+Left arrow change the selected item's value. Add Shift for a bigger step.
     - The new value is spoken after each change.
@@ -176,8 +177,25 @@ Ctrl+Shift+C speaks the whole sound, for example "Upper 8 8, 8 0 0 0, 0 0 0. Low
 
 Waterfall's presets load from its preset files, like Electra's; search is by name.
 
+## The Minimoog tree
+
+REAPER exposes most of the Minimoog's knobs, but not 14 of its controls, some of which shape the sound: OSC Mod (modulation to the oscillators), OSC-3 Ctrl (whether oscillator 3 follows the keyboard; off turns it into a low-frequency source), the two modulation sources, the Input Source switch (External or Feedback, the classic trick of feeding the output back into the mixer), the velocity amounts, note priority, trigger mode, pitch-bend range and LFO tempo sync. The tree follows the front panel, with the names UA uses:
+
+1. **Controllers:** Tune, Glide and its switch, Modulation Mix, Mod Source A and B, Mod Amount, and OSC Mod.
+2. **Oscillators:** a branch for each oscillator with its octave and wave; oscillators 2 and 3 also have their tuning, and oscillator 3 its keyboard control switch.
+3. **Mixer:** a branch for each source, saying whether it's on, for example "Oscillator 1, ON". Ctrl+Left and Ctrl+Right switch it. Inside is its level; External also has the Input Source switch, and Noise its colour.
+4. **Filter:** cutoff, emphasis (Res), contour amount, the filter envelope, keyboard tracking (1/3 and 2/3) and filter modulation.
+5. **Loudness:** the amp envelope and the Decay switch.
+6. **LFO:** rate, wave and tempo sync.
+7. **Keyboard and Velocity:** note priority, trigger mode, pitch-bend range, the three velocity amounts and the tuning offset.
+8. **Output:** volume and power.
+
+Ctrl+Shift+C speaks the patch, for example "Oscillators: 1 16' Saw, 2 32' Saw, 3 off. Mixer: Oscillator 1 10, Oscillator 2 10, External 0 feedback. Filter cutoff 5, emphasis 0.9305."
+
+The Minimoog's presets load from its preset files, like Electra's; search is by name.
+
 ## When it can't find the plug-in
 
-- **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88 or Waterfall B3, or focus its FX window. Other UA plug-ins aren't supported yet.
+- **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88, Waterfall B3 or the Minimoog, or focus its FX window. Other UA plug-ins aren't supported yet.
 - **"Could not find the control connection":** the plug-in may still be loading. Wait a moment and try again.
 - **Two copies of the same plug-in with identical settings:** UAD Access can't yet tell which is which. Change any control on the one you want, then try again.

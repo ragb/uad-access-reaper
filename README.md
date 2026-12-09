@@ -9,6 +9,7 @@ Supported now:
 - **Paradise Guitar Studio** and **Paradise Guitar Studio 2**: the whole chain as a tree in signal order, effect slots, amp and cab choice, presets with UA's preset search, and the tuner.
 - **Electra 88 Vintage Keys**: piano, three pedal slots, preamp, amp model and studio effects rack as a tree, with presets. Most of these controls (pedal choice, amp model, the studio rack's switches and EQ, the piano settings) aren't exposed to REAPER at all.
 - **Waterfall B3 Organ**: drawbar registrations read and typed in one go ("Upper, 8 8, 8 0 0 0, 0 0 0"), and the organ's setup that REAPER can't reach: keyboard split, transpose, MIDI channels, preamp tone, rotary microphones, tuning and noises.
+- **Minimoog**: the front panel grouped as on the instrument, including the 14 controls REAPER can't reach, among them OSC Mod, oscillator 3 keyboard control, the modulation sources, the feedback input and velocity.
 
 The goal is to add other complex UA plug-ins, one at a time, each with an interface shaped like the plug-in. Candidates, from a survey of the installed UA plug-ins:
 

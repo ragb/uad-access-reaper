@@ -1,6 +1,6 @@
 //! UAD Access for REAPER.
 //! Screen reader access to complex Universal Audio plug-ins through OSARA: Paradise Guitar
-//! Studio (1 and 2), Electra 88 Vintage Keys and Waterfall B3 Organ, with others planned.
+//! Studio (1 and 2), Electra 88 Vintage Keys, Waterfall B3 Organ and Minimoog, with others planned.
 //! Independent project, not affiliated with Universal Audio.
 //!
 //! Copyright (C) 2026 Rui Batista. Licensed under the GNU General Public License v2.
