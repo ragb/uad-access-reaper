@@ -89,17 +89,19 @@ Open it with the Presets button or Ctrl+P in the controls window, or straight fr
 
 ## The Paradise tree
 
-Paradise 2 has 643 controls and Paradise 1 has 499, but most belong to effects and amps that aren't in use. The Controls tree shows only what's in use, in signal order. Both versions work the same way; version 1 just has fewer amps, cabs and effects to choose from. The top-level branches are:
+Paradise 2 has 643 controls and Paradise 1 has 499, but most belong to effects and amps that aren't in use. The Controls tree shows only what's in use, in signal order. Both versions work the same way; version 1 just has fewer amps, cabs and effects to choose from.
+
+Each top-level branch speaks its name followed by its current state, which depends on your settings. For example, the Amp branch might read "Amp, Dream '65", and the Gate branch "Gate, Off". The branches, in order:
 
 1. **Input:** Input Trim and Input Mode.
-2. **Gate, Off:** Ctrl+Left and Ctrl+Right turn the noise gate on or off. Inside are its knobs and Gate Position.
-3. **Pre-FX, On:** Ctrl+Left and Ctrl+Right turn the whole section on or off. Inside are Pre-FX Output and the five slots. Each slot reads like "Slot 3, Gold Overdrive, off" or "Slot 2, empty". Inside a slot are that effect's knobs, named without the section prefix, for example "Gold Overdrive Gain, 6.0".
-4. **Amp, Beast '83:** Ctrl+Left and Ctrl+Right change the amp model. Inside are Amp Power, Amp Output and only that amp's knobs.
-5. **Cab, 4x12 Stripped GB:** Ctrl+Left and Ctrl+Right change the cab and mic. Inside are Room and Room Type.
-6. **Post-FX, On:** the same layout as Pre-FX.
+2. **Gate:** says whether the noise gate is on or off. Ctrl+Left and Ctrl+Right turn it on or off. Inside are its knobs and Gate Position.
+3. **Pre-FX:** says whether the section is on or off. Ctrl+Left and Ctrl+Right turn the whole section on or off. Inside are Pre-FX Output and the five slots. Each slot says its number, its effect and whether the effect is off, for example "Slot 3, Gold Overdrive, off", or "Slot 2, empty". Inside a slot are that effect's knobs, named without the section prefix, for example "Gold Overdrive Gain, 6.0".
+4. **Amp:** says the current amp model. Ctrl+Left and Ctrl+Right change the amp model. Inside are Amp Power, Amp Output and only that amp's knobs.
+5. **Cab:** says the current cab and mic. Ctrl+Left and Ctrl+Right change it. Inside are Room and Room Type.
+6. **Post-FX:** the same layout as Pre-FX.
 7. **Output:** Output, Limiter and Power.
-8. **Tempo, DAW:** the tempo the delays and modulation follow. Ctrl+Left and Ctrl+Right switch between DAW and Manual. Tempo Manual appears inside only when it's set to Manual.
-9. **Tuner, Off:** Ctrl+Left and Ctrl+Right turn the tuner on or off. Inside are Tuner Mode, Tuner Reference A and Tuner Mute Output.
+8. **Tempo:** says where the tempo for delays and modulation comes from, DAW or Manual. Ctrl+Left and Ctrl+Right switch between them. Tempo Manual appears inside only when it's set to Manual.
+9. **Tuner:** says whether the tuner is on or off. Ctrl+Left and Ctrl+Right turn it on or off. Inside are Tuner Mode, Tuner Reference A and Tuner Mute Output.
 
 When you change a slot's effect or the amp, the tree updates to show the new knobs. Branches you opened stay open.
 
@@ -121,7 +123,7 @@ Choosing an effect, amp or cab: press Enter on a slot, on "Amp" or on "Cab". A p
 Anywhere in the window:
 
 - Ctrl+T: turns the tuner on or off. While it's on and you play, UAD Access says the note and how far off it is, for example "E 2, 12 cents flat", "A 2, 5 cents sharp" or "E 2, in tune". A new note is spoken right away; otherwise it speaks at most twice a second, and only when something changed. Tuner Mute Output, in the Tuner branch, silences the output while you tune.
-- Ctrl+Shift+C: speaks the whole chain, for example "Pre-FX: TS Overdrive, Gold Overdrive off. Amp: Beast '83, 4x12 Stripped GB. Post-FX: Studio EQ off, 1176 Compressor, Reverse Delay, Shimmer Reverb."
+- Ctrl+Shift+C: speaks the whole chain: the Pre-FX effects in order, the amp and cab, then the Post-FX effects, with "off" after any effect that's switched off. For example: "Pre-FX: TS Overdrive, Gold Overdrive off. Amp: Dream '65, 1x12 GB25. Post-FX: Studio EQ off, 1176 Compressor."
 
 Every change is read back from the plug-in, and what you hear is the actual result.
 
