@@ -48,6 +48,15 @@ const WM_APP_CLOSE_PRESETS: u32 = WM_APP + 3;
 const WM_APP_CLOSE_PICKER: u32 = WM_APP + 4;
 const ID_PICK_TREE: i32 = 120;
 const ID_PICK_DESC: i32 = 121;
+/// The Automation slots window (Paradise's 24 assignable host parameters).
+const ID_OPEN_SLOTS: i32 = 130;
+const ID_SLOT_LIST: i32 = 131;
+const ID_SLOT_FILTER: i32 = 132;
+const ID_SLOT_CONTROLS: i32 = 133;
+const ID_SLOT_ASSIGN: i32 = 134;
+const ID_SLOT_CLEAR: i32 = 135;
+const WM_APP_SLOTS: u32 = WM_APP + 5;
+const WM_APP_CLOSE_SLOTS: u32 = WM_APP + 6;
 /// Wait this long after the last preset selection before loading it.
 const PRESET_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
 
@@ -89,6 +98,13 @@ struct Dialog {
     picker: Option<Picker>,
     /// A preset chosen in the box, waiting for PRESET_DELAY before loading.
     preset_pending: Option<(String, std::time::Instant)>,
+    /// The Automation slots window and its parts (invalid handles while it is closed).
+    slots_win: HWND,
+    slot_list: HWND,
+    slot_filter: HWND,
+    slot_controls: HWND,
+    /// The controls in the Controls list of that window, in order (indexes into `controls`).
+    slot_candidates: Vec<usize>,
     /// Which supported plug-in this is (which tree, summary and slot keys).
     plugin: profile::Plugin,
     /// The lines of the list.
@@ -387,6 +403,18 @@ fn create(target: TargetFx, loaded: Loaded) -> windows::core::Result<()> {
             ID_OPEN_PRESETS,
             (10, 372, 120, 26),
         )?;
+        // Only plug-ins with assignable host parameters (Paradise) get this window.
+        if controls.iter().any(|c| profile::auto_slot_of(&c.id).is_some()) {
+            child(
+                hwnd,
+                w!("BUTTON"),
+                "Auto&mation slots...",
+                WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32),
+                none,
+                ID_OPEN_SLOTS,
+                (138, 372, 160, 26),
+            )?;
+        }
         child(
             hwnd,
             w!("BUTTON"),
@@ -420,6 +448,11 @@ fn create(target: TargetFx, loaded: Loaded) -> windows::core::Result<()> {
             catalog,
             picker: None,
             preset_pending: None,
+            slots_win: HWND::default(),
+            slot_list: HWND::default(),
+            slot_filter: HWND::default(),
+            slot_controls: HWND::default(),
+            slot_candidates: Vec::new(),
             target,
             plugin: profile::Plugin::from_id(&info.plugin_id).unwrap_or(profile::Plugin::Paradise),
             info,
@@ -788,6 +821,8 @@ impl Dialog {
                     for c in controls {
                         self.update_control(c, false);
                     }
+                    // An automation slot may have changed.
+                    self.fill_slot_list(None);
                     // Follow the effect to its new slot.
                     if let Some(i) = self.controls.iter().position(|c| c.id == follow) {
                         self.current = Some(i);
@@ -940,6 +975,181 @@ impl Dialog {
         }
     }
 
+    // -------------------------------------------------------------- the Automation slots window
+    //
+    // Paradise's 24 host parameters "Control 01" to "Control 24" can each carry one of its
+    // private controls (profile::AUTO_SLOTS). This window lists the slots and the controls
+    // that can go in them:
+    //   Slots          "Slot 1, Dream Volume", "Slot 2, empty"     Delete clears a slot
+    //   Filter         narrows the Controls list by name
+    //   Controls       the assignable controls                     Enter assigns
+    //   Assign, Clear, Close
+
+    fn slots_open(&self) -> bool {
+        !self.slots_win.is_invalid() && unsafe { IsWindow(self.slots_win).as_bool() }
+    }
+
+    fn open_slots(&mut self) -> windows::core::Result<()> {
+        if self.slots_open() {
+            unsafe {
+                let _ = SetForegroundWindow(self.slots_win);
+                let _ = SetFocus(self.slot_list);
+            }
+            return Ok(());
+        }
+        if !self.controls.iter().any(|c| profile::auto_slot_of(&c.id).is_some()) {
+            host::speak("This plug-in has no automation slots.");
+            return Ok(());
+        }
+        unsafe {
+            let class = register_class()?;
+            let title = wide(&format!("Automation slots: {} - UAD Access", self.target.describe()));
+            let win = CreateWindowExW(
+                WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT,
+                class,
+                PCWSTR(title.as_ptr()),
+                WS_POPUP | WS_CAPTION | WS_SYSMENU,
+                CW_USEDEFAULT,
+                CW_USEDEFAULT,
+                420,
+                520,
+                self.hwnd,
+                None,
+                HINSTANCE(host::context().h_instance() as *mut _),
+                None,
+            )?;
+            let none = WINDOW_EX_STYLE::default();
+            let ss = WINDOW_STYLE(0);
+            let list_style = WS_TABSTOP | WS_VSCROLL | WINDOW_STYLE((LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32);
+            child(win, w!("STATIC"), "&Slots (REAPER parameters Control 01 to 24):", ss, none, -1, (10, 8, 385, 18))?;
+            self.slot_list = child(win, w!("LISTBOX"), "", list_style, WS_EX_CLIENTEDGE, ID_SLOT_LIST, (10, 28, 385, 170))?;
+            child(win, w!("STATIC"), "&Filter controls:", ss, none, -1, (10, 208, 110, 18))?;
+            self.slot_filter = child(
+                win,
+                w!("EDIT"),
+                "",
+                WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+                WS_EX_CLIENTEDGE,
+                ID_SLOT_FILTER,
+                (125, 205, 270, 22),
+            )?;
+            child(win, w!("STATIC"), "C&ontrols that can go in a slot:", ss, none, -1, (10, 236, 385, 18))?;
+            self.slot_controls =
+                child(win, w!("LISTBOX"), "", list_style, WS_EX_CLIENTEDGE, ID_SLOT_CONTROLS, (10, 256, 385, 180))?;
+            let button = WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32);
+            child(win, w!("BUTTON"), "&Assign to slot", button, none, ID_SLOT_ASSIGN, (10, 450, 120, 26))?;
+            child(win, w!("BUTTON"), "C&lear slot", button, none, ID_SLOT_CLEAR, (140, 450, 110, 26))?;
+            child(win, w!("BUTTON"), "Close", button, none, IDCANCEL.0, (305, 450, 90, 26))?;
+            self.slots_win = win;
+            // Start on the first empty slot, ready to assign.
+            let first_free = profile::first_free_auto_slot(&self.controls).map_or(0, |n| n as usize - 1);
+            self.fill_slot_list(Some(first_free));
+            self.fill_slot_controls();
+            let _ = ShowWindow(win, SW_SHOW);
+            let _ = SetForegroundWindow(win);
+            let _ = SetFocus(self.slot_list);
+        }
+        Ok(())
+    }
+
+    fn close_slots(&mut self) {
+        if self.slots_open() {
+            unsafe {
+                let _ = DestroyWindow(self.slots_win);
+            }
+        }
+        self.slots_win = HWND::default();
+        unsafe {
+            let _ = SetForegroundWindow(self.hwnd);
+            let _ = SetFocus(self.list);
+        }
+    }
+
+    /// The slot line: "Slot 3, Dream Volume, 3.5" or "Slot 3, empty".
+    fn slot_text(&self, n: u8) -> String {
+        let id = profile::auto_slot_id(n);
+        match self.controls.iter().find(|c| c.id == id) {
+            Some(c) if profile::auto_slot_is_empty(c) => format!("Slot {n}, empty"),
+            Some(c) => format!("Slot {n}, {}, {}", c.name, c.string_value),
+            None => format!("Slot {n}, unavailable"),
+        }
+    }
+
+    /// Fill (or refresh) the Slots list, keeping the selection, or selecting `select`.
+    fn fill_slot_list(&mut self, select: Option<usize>) {
+        if !self.slots_open() {
+            return;
+        }
+        unsafe {
+            let keep = SendMessageW(self.slot_list, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0;
+            SendMessageW(self.slot_list, WM_SETREDRAW, WPARAM(0), LPARAM(0));
+            SendMessageW(self.slot_list, LB_RESETCONTENT, WPARAM(0), LPARAM(0));
+            for n in 1..=profile::AUTO_SLOTS {
+                let t = wide(&self.slot_text(n));
+                SendMessageW(self.slot_list, LB_ADDSTRING, WPARAM(0), LPARAM(t.as_ptr() as isize));
+            }
+            let sel = select.map(|s| s as isize).unwrap_or(keep.max(0));
+            SendMessageW(self.slot_list, LB_SETCURSEL, WPARAM(sel as usize), LPARAM(0));
+            SendMessageW(self.slot_list, WM_SETREDRAW, WPARAM(1), LPARAM(0));
+        }
+    }
+
+    /// Fill the Controls list: every assignable control whose name contains the filter.
+    fn fill_slot_controls(&mut self) {
+        if !self.slots_open() {
+            return;
+        }
+        let filter = unsafe {
+            let mut buf = [0u16; 256];
+            let n = GetWindowTextW(self.slot_filter, &mut buf);
+            String::from_utf16_lossy(&buf[..n as usize]).trim().to_lowercase()
+        };
+        self.slot_candidates = (0..self.controls.len())
+            .filter(|&i| profile::is_assignable(&self.controls[i]))
+            .filter(|&i| filter.is_empty() || self.controls[i].name.to_lowercase().contains(&filter))
+            .collect();
+        unsafe {
+            SendMessageW(self.slot_controls, WM_SETREDRAW, WPARAM(0), LPARAM(0));
+            SendMessageW(self.slot_controls, LB_RESETCONTENT, WPARAM(0), LPARAM(0));
+            for &i in &self.slot_candidates {
+                let c = &self.controls[i];
+                let t = wide(&format!("{}, {}", c.name, c.string_value));
+                SendMessageW(self.slot_controls, LB_ADDSTRING, WPARAM(0), LPARAM(t.as_ptr() as isize));
+            }
+            SendMessageW(self.slot_controls, LB_SETCURSEL, WPARAM(0), LPARAM(0));
+            SendMessageW(self.slot_controls, WM_SETREDRAW, WPARAM(1), LPARAM(0));
+        }
+    }
+
+    /// The slot selected in the Slots list (1-based).
+    fn selected_slot(&self) -> Option<u8> {
+        let i = unsafe { SendMessageW(self.slot_list, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0 };
+        (0..profile::AUTO_SLOTS as isize).contains(&i).then(|| i as u8 + 1)
+    }
+
+    /// Put the control selected in the Controls list into the selected slot.
+    fn assign_slot(&mut self) -> Option<String> {
+        let Some(n) = self.selected_slot() else { return Some("Select a slot first.".into()) };
+        let i = unsafe { SendMessageW(self.slot_controls, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0 };
+        let Some(&ci) = usize::try_from(i).ok().and_then(|i| self.slot_candidates.get(i)) else {
+            return Some("Select a control first. Type in the filter to find it.".into());
+        };
+        let target = self.controls[ci].clone();
+        if let Some(m) = profile::auto_slot_holding(&self.controls, &target) {
+            if m != n {
+                return Some(format!("{} is already in slot {m}.", target.name));
+            }
+        }
+        self.session.assign_slot(n, target.id.clone());
+        None
+    }
+
+    fn clear_slot(&mut self) -> Option<String> {
+        let Some(n) = self.selected_slot() else { return Some("Select a slot first.".into()) };
+        self.session.assign_slot(n, String::new());
+        None
+    }
+
     fn preset_label(&self, uid: &str) -> String {
         match self.presets.iter().find(|p| p.uid == uid) {
             Some(p) if p.user => format!("{} (user)", p.name),
@@ -1086,6 +1296,9 @@ impl Dialog {
         }
         if self.presets_open() && within(self.presets_win) {
             return Some(self.presets_win);
+        }
+        if self.slots_open() && within(self.slots_win) {
+            return Some(self.slots_win);
         }
         within(self.hwnd).then_some(self.hwnd)
     }
@@ -1341,6 +1554,28 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 (ID_OPEN_PRESETS, BN_CLICKED) => {
                     let _ = PostMessageW(hwnd, WM_APP_PRESETS, WPARAM(0), LPARAM(0));
                 }
+                (ID_OPEN_SLOTS, BN_CLICKED) => {
+                    let _ = PostMessageW(hwnd, WM_APP_SLOTS, WPARAM(0), LPARAM(0));
+                }
+                (ID_SLOT_FILTER, EN_CHANGE) => {
+                    with_dialog(|d| d.fill_slot_controls());
+                }
+                (ID_SLOT_ASSIGN, BN_CLICKED) => {
+                    if let Some(Some(say)) = with_dialog(|d| d.assign_slot()) {
+                        host::speak(&say);
+                    }
+                }
+                (ID_SLOT_CLEAR, BN_CLICKED) => {
+                    if let Some(Some(say)) = with_dialog(|d| d.clear_slot()) {
+                        host::speak(&say);
+                    }
+                }
+                // Enter in the Automation slots window (list or filter): assign.
+                (x, _) if x == IDOK.0 && with_dialog(|d| d.slots_win == hwnd).unwrap_or(false) => {
+                    if let Some(Some(say)) = with_dialog(|d| d.assign_slot()) {
+                        host::speak(&say);
+                    }
+                }
                 (ID_SAVE_PRESET, BN_CLICKED) => {
                     // REAPER's own input box; modal, so outside any borrow.
                     if let Some(name) = ask_preset_name() {
@@ -1415,6 +1650,16 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             with_dialog(|d| d.close_presets());
             LRESULT(0)
         }
+        WM_APP_SLOTS => {
+            if let Some(Err(e)) = with_dialog(|d| d.open_slots()) {
+                host::speak(&format!("Could not open the Automation slots window: {e}"));
+            }
+            LRESULT(0)
+        }
+        WM_APP_CLOSE_SLOTS => {
+            with_dialog(|d| d.close_slots());
+            LRESULT(0)
+        }
         // Closing is deferred to here so it never happens while the dialog is in use.
         WM_APP_CLOSE => {
             close();
@@ -1430,6 +1675,8 @@ fn close_message(hwnd: HWND) -> u32 {
         WM_APP_CLOSE_PICKER
     } else if with_dialog(|d| d.presets_win == hwnd).unwrap_or(false) {
         WM_APP_CLOSE_PRESETS
+    } else if with_dialog(|d| d.slots_win == hwnd).unwrap_or(false) {
+        WM_APP_CLOSE_SLOTS
     } else {
         WM_APP_CLOSE
     }
@@ -1542,6 +1789,20 @@ pub fn translate_accel(msg: &MSG) -> i32 {
             if ctrl && !shift && !alt && vk == b'P' as u16 && !in_presets {
                 unsafe {
                     let _ = PostMessageW(d.hwnd, WM_APP_PRESETS, WPARAM(0), LPARAM(0));
+                }
+                return 1;
+            }
+            // Ctrl+M in the controls window: the Automation slots window.
+            if ctrl && !shift && !alt && vk == b'M' as u16 && top == d.hwnd {
+                unsafe {
+                    let _ = PostMessageW(d.hwnd, WM_APP_SLOTS, WPARAM(0), LPARAM(0));
+                }
+                return 1;
+            }
+            // Delete on a slot of the Automation slots window: clear it.
+            if vk == VK_DELETE.0 && !modified && !shift && msg.hwnd == d.slot_list && d.slots_open() {
+                if let Some(say) = d.clear_slot() {
+                    return 3_000 + push_say(say);
                 }
                 return 1;
             }

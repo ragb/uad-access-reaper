@@ -134,6 +134,21 @@ Anywhere in the window:
 
 Every change is read back from the plug-in, and what you hear is the actual result.
 
+### Automation slots (Paradise)
+
+REAPER sees only about 50 of Paradise's controls as parameters. The other 544, every amp knob and every pedal knob, can't be automated directly. Paradise has 24 spare parameters for this, which REAPER lists as "Control 01" to "Control 24": each can carry one of those 544 controls. Once a slot carries a control, REAPER shows the parameter under that control's name, for example "Dream Volume", and you can automate it, MIDI-learn it in REAPER or reach it from OSARA's parameter list.
+
+Open the Automation slots window with the "Automation slots..." button or Ctrl+M in the controls window. It has:
+
+- **Slots:** the 24 slots, for example "Slot 1, Dream Volume, 3.5" or "Slot 2, empty". It opens on the first empty slot. Delete clears the selected slot.
+- **Filter controls:** type part of a name, for example "dream" or "delay", to shorten the list below.
+- **Controls that can go in a slot:** the controls with their current value.
+- **Assign to slot:** puts the selected control in the selected slot. Enter does the same from the lists or the filter. You hear the result, for example "Slot 1: Dream Volume". A control can be in only one slot.
+- **Clear slot:** empties the selected slot.
+- **Close:** Escape does the same.
+
+If you assign slots in UA's window, reopen the controls window to see them here.
+
 ## The Electra 88 tree
 
 Electra 88's controls are grouped the way its window groups them, in signal order. Each top-level branch speaks its name; Amp also says the current amp model. The branches, in order:
