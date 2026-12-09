@@ -1,6 +1,6 @@
 # UAD Access for REAPER: user guide
 
-UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio, versions 1 and 2; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
+UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2) and Electra 88 Vintage Keys; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
 
 **This is an alpha version (0.0.1-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
 
@@ -8,22 +8,25 @@ UAD Access is an independent project. It is not affiliated with, endorsed by or 
 
 ## What it does
 
-Paradise draws its interface as a web page that screen readers can't use. Behind that page, the plug-in has its own control channel. UAD Access talks to that channel directly. This means:
+These plug-ins draw their interface as a web page that screen readers can't use. Behind that page, each plug-in has its own control channel. UAD Access talks to that channel directly. This means:
 
 - you get every control by its real name, with its value as the plug-in displays it, units included (for example "Output, -8 dB" or "Ratio, 4:1");
 - you get the controls REAPER can't automate as well;
 - the plug-in window doesn't need to be open;
 - after every change, UAD Access reads the value back from the plug-in and tells you the actual result. If nothing changed, it says "No change".
 
-This version gives you a controls window for Paradise Guitar Studio that shows the signal chain and lets you change, move and switch effects, with presets and preset search. It also speaks Paradise's tuner.
+This version gives you a controls window shaped like each supported plug-in:
 
-Other Universal Audio plug-ins aren't supported yet, and the actions ignore them. For those, use REAPER's and OSARA's own parameter access. Support for other complex UA plug-ins, such as Electra 88 Vintage Keys, is planned; simple ones like compressors and EQs are already well covered by REAPER and OSARA.
+- **Paradise Guitar Studio:** the signal chain as a tree, where you change, move and switch effects, with presets, preset search and a spoken tuner. See "The Paradise tree".
+- **Electra 88 Vintage Keys:** the piano, pedals, preamp, amp and studio rack as a tree, where you change and switch pedals and choose the amp model, with presets. Many of these controls can't be reached from REAPER at all, because Electra doesn't expose them as parameters. See "The Electra 88 tree".
+
+Other Universal Audio plug-ins aren't supported yet, and the actions ignore them. For those, use REAPER's and OSARA's own parameter access. Support for other complex UA plug-ins is planned; simple ones like compressors and EQs are already well covered by REAPER and OSARA.
 
 ## Requirements
 
 - REAPER 7 on Windows.
 - OSARA, which provides the speech.
-- Paradise Guitar Studio or Paradise Guitar Studio 2, UADx or UAD Native, in VST3 format.
+- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2 or Electra 88 Vintage Keys.
 
 ## Installing
 
@@ -42,15 +45,15 @@ To uninstall a standard installation, use "UAD Access for REAPER" in Windows' In
 
 UAD Access adds three actions to REAPER's Action List. They have no keyboard shortcut by default, so assign your own: in the Actions window, search for "UAD Access", select the action, and choose "Add" under Shortcuts.
 
-- **UAD Access: Open controls of the Paradise Guitar Studio in focus or on the selected track.** Opens the controls window. It acts on the Paradise whose FX window has focus. If no Paradise window has focus, it acts on the first Paradise on the first selected track, looking first in the track's FX and then in its input FX. The window title says "input FX" when it's on one.
-- **UAD Access: Presets of the Paradise Guitar Studio in focus or on the selected track.** Opens the Presets window, with the controls window behind it.
-- **UAD Access: Save a diagnostic capture of the Paradise Guitar Studio in focus or on the selected track.** Writes a text file describing the plug-in and everything UAD Access sees, and tells you where it saved it. Send that file to the developer when something doesn't work.
+- **UAD Access: Open controls of the supported UA plug-in in focus or on the selected track.** Opens the controls window. It acts on the supported plug-in whose FX window has focus. If none has focus, it acts on the first supported plug-in on the first selected track, looking first in the track's FX and then in its input FX. The window title says "input FX" when it's on one.
+- **UAD Access: Presets of the supported UA plug-in in focus or on the selected track.** Opens the Presets window, with the controls window behind it.
+- **UAD Access: Save a diagnostic capture of the supported UA plug-in in focus or on the selected track.** Writes a text file describing the plug-in and everything UAD Access sees, and tells you where it saved it. Send that file to the developer when something doesn't work.
 
 ## The controls window
 
 The title names the plug-in and its track, for example "Paradise Guitar Studio 2, track 1 guitar - UAD Access". Tab and Shift+Tab move between these parts:
 
-- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree" below).
+- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree" and "The Electra 88 tree" below).
     - Up and Down arrows move between items. Right arrow opens a branch, Left arrow closes it or goes to its parent, as in any tree.
     - Ctrl+Right arrow and Ctrl+Left arrow change the selected item's value. Add Shift for a bigger step.
     - The new value is spoken after each change.
@@ -73,14 +76,14 @@ Undo works exactly as it does with the plug-in's own window: REAPER's undo cover
 
 ## The Presets window
 
-Open it with the Presets button or Ctrl+P in the controls window, or straight from REAPER with the action "UAD Access: Presets of the Paradise Guitar Studio in focus or on the selected track". It works like the plug-in's own preset browser:
+Open it with the Presets button or Ctrl+P in the controls window, or straight from REAPER with the action "UAD Access: Presets of the supported UA plug-in in focus or on the selected track". It works like the plug-in's own preset browser:
 
 - **Search:** type and press Enter.
     - The label reads "Search, describe your tone". Type a description such as "crunchy verby rhythm" or "clean with tape echo". UAD Access says how many presets it found and the first one, and moves you to the list.
     - Paradise Guitar Studio 2: this is the same search as "Describe your tone" in UA's own browser.
     - Paradise Guitar Studio 1: UA's own window has no search, but the plug-in ships a search index, and UAD Access uses it.
     - Either way, UAD Access uses the AI model and the search index that come with the plug-in, so there's nothing extra to download. The first search after REAPER starts takes a moment while the model loads.
-    - If the search index files are missing, the label reads "Search by name", and the list shows the presets whose name contains what you typed.
+    - Electra 88 has no search index, so its label reads "Search by name", and the list shows the presets whose name contains what you typed. The same happens for Paradise if its search index files are missing.
     - Pressing Enter with the field empty shows all presets again.
 - **Presets:** all presets, or the search results. Your own are marked "(user)". Moving to a preset loads it after a short pause, so you can arrow through and hear each one. UAD Access then says "Loaded" and the preset's name.
 - **Description:** the selected preset's description, as UA wrote it.
@@ -127,8 +130,33 @@ Anywhere in the window:
 
 Every change is read back from the plug-in, and what you hear is the actual result.
 
+## The Electra 88 tree
+
+Electra 88's controls are grouped the way its window groups them, in signal order. Each top-level branch speaks its name; Amp also says the current amp model. The branches, in order:
+
+1. **Piano:** how the piano responds and sounds before any effect: Sensitivity, Dynamics, Velocity Shape and S-Curve, Release Level, tuning (condition, stretch, tuning and master offset), keyboard and sustain pedal noises, the sustain pedal type, and what the mod wheel does.
+2. **Pedals:** three pedal slots. Each slot says its number, its pedal and whether the pedal is off, for example "Slot 1, Wah, off", or "Slot 2, empty". Slot 1 holds a filter (Fil-Tron or Wah); slots 2 and 3 hold Chorus, Compressor, Flanger, Phaser, Spring Verb or Tape Echo. Inside a slot are that pedal's knobs, for example "Wah Speed, 80 %". For the Tape Echo, only the delay time in use appears: the note value when Tape Echo Sync is on, the time in milliseconds when it's off.
+3. **Preamp:** the piano's own preamp and vibrato: Preamp Volume, Treble and Bass, and Vibrato Enable, Speed and Intensity.
+4. **Amp:** says the current amp model: Direct, Suitcase, Rotary Speaker or Silver Double. Ctrl+Left and Ctrl+Right change it, and Enter opens a list of the models. Inside are Room Level and only the current model's controls, for example its microphone settings. Direct has none of its own.
+5. **Studio:** the studio effects rack, after the amp and mics, in signal order: EQ, Compressor, Modulation, Delay and Reverb. Each one says whether it's on or off; Ctrl+Left and Ctrl+Right turn it on or off. Inside are its knobs, named without "Studio", for example "EQ Low Gain, +2.4 dB". EQ Post Comp, inside EQ, swaps the EQ and the Compressor, and the tree follows: with it on, Compressor comes first. Like the Tape Echo, the Delay shows only the time control in use.
+
+    The studio Modulation is not the same as the modulation pedals. The pedals (Chorus, Flanger, Phaser) are stompboxes in front of the amp, each with its own knobs. The studio Modulation is one rack unit after the amp and mics, with a type (Chorus, Flanger, Phaser or Wow + Flutter) and the same knobs for every type.
+6. **Output:** the output level.
+
+Keys on a pedal slot, or on any of its pedal's knobs:
+
+- Ctrl+Left and Ctrl+Right arrows: the previous or next pedal for this slot.
+- Enter (on the slot itself): opens a list of the pedals this slot can hold. Electra has no descriptions of its pedals, so the Description box stays empty.
+- Space: turns the slot's pedal on or off.
+- Delete: empties the slot.
+- Pedals can't be moved between slots (Ctrl+Up and Ctrl+Down say so): Electra's own window doesn't offer it, and slot 1 holds different pedals from slots 2 and 3.
+
+Ctrl+Shift+C speaks the whole chain, for example "Pedals: Wah off, Phaser off, Compressor off. Amp: Suitcase. Studio: EQ, Compressor." Only the studio units that are on are named.
+
+When you change a pedal, the amp model, or a delay's sync, the tree updates to show the right controls. Branches you opened stay open.
+
 ## When it can't find the plug-in
 
-- **"No Paradise Guitar Studio on the selected track":** select the track that has Paradise, or focus its FX window. Other UA plug-ins aren't supported yet.
+- **"No supported UA plug-in on the selected track":** select the track that has Paradise or Electra 88, or focus its FX window. Other UA plug-ins aren't supported yet.
 - **"Could not find the control connection":** the plug-in may still be loading. Wait a moment and try again.
 - **Two copies of the same plug-in with identical settings:** UAD Access can't yet tell which is which. Change any control on the one you want, then try again.

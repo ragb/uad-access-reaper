@@ -1,6 +1,6 @@
 //! UAD Access for REAPER.
-//! Screen reader access to complex Universal Audio plug-ins through OSARA; for now Paradise
-//! Guitar Studio (1 and 2), with other complex UA plug-ins planned.
+//! Screen reader access to complex Universal Audio plug-ins through OSARA: Paradise Guitar
+//! Studio (1 and 2) and Electra 88 Vintage Keys, with others planned.
 //! Independent project, not affiliated with Universal Audio.
 //!
 //! Copyright (C) 2026 Rui Batista. Licensed under the GNU General Public License v2.
@@ -43,19 +43,19 @@ struct Action {
 static ACTIONS: [Action; 3] = [
     Action {
         id_str: c"UAD_ACCESS_CONTROLS",
-        name: c"UAD Access: Open controls of the Paradise Guitar Studio in focus or on the selected track",
+        name: c"UAD Access: Open controls of the supported UA plug-in in focus or on the selected track",
         run: dialog::open,
         command: AtomicI32::new(0),
     },
     Action {
         id_str: c"UAD_ACCESS_PRESETS",
-        name: c"UAD Access: Presets of the Paradise Guitar Studio in focus or on the selected track",
+        name: c"UAD Access: Presets of the supported UA plug-in in focus or on the selected track",
         run: dialog::open_presets,
         command: AtomicI32::new(0),
     },
     Action {
         id_str: c"UAD_ACCESS_CAPTURE",
-        name: c"UAD Access: Save a diagnostic capture of the Paradise Guitar Studio in focus or on the selected track",
+        name: c"UAD Access: Save a diagnostic capture of the supported UA plug-in in focus or on the selected track",
         run: capture::run,
         command: AtomicI32::new(0),
     },

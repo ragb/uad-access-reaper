@@ -168,7 +168,7 @@ pub fn plugin_id_from_ident(ident: &str) -> Option<String> {
     stem.starts_with("uaudio_").then(|| stem.to_string())
 }
 
-/// Paradise Guitar Studio (1 or 2) from "fx_ident"; other plug-ins are not ours.
+/// A supported UA plug-in (Paradise Guitar Studio 1 or 2, Electra 88) from "fx_ident"; others are not ours.
 fn supported_id(ident: &str) -> Option<String> {
     plugin_id_from_ident(ident).filter(|id| crate::profile::is_supported(id))
 }
@@ -202,9 +202,9 @@ fn describe_fx(track: *mut raw::MediaTrack, fx: c_int) -> Option<TargetFx> {
     }
 }
 
-/// Which Paradise Guitar Studio the user means:
-/// 1. the FX whose window has focus (or is still open), if it is Paradise;
-/// 2. otherwise the first Paradise on the first selected track: its FX, then its input FX.
+/// Which supported UA plug-in the user means:
+/// 1. the FX whose window has focus (or is still open), if it is supported;
+/// 2. otherwise the first supported one on the first selected track: its FX, then its input FX.
 pub fn find_target() -> Result<TargetFx, String> {
     let r = reaper();
     unsafe {
@@ -221,7 +221,7 @@ pub fn find_target() -> Result<TargetFx, String> {
         }
         let track = r.GetSelectedTrack(std::ptr::null_mut(), 0);
         if track.is_null() {
-            return Err("No track selected, and no Paradise Guitar Studio window in focus.".into());
+            return Err("No track selected, and no supported UA plug-in window in focus. Supported: Paradise Guitar Studio and Electra 88.".into());
         }
         // The track's FX, then its input FX (where an amp sim often sits while recording).
         let fx = (0..r.TrackFX_GetCount(track)).chain((0..r.TrackFX_GetRecCount(track)).map(|i| i | INPUT_FX));
@@ -230,7 +230,7 @@ pub fn find_target() -> Result<TargetFx, String> {
                 return Ok(t);
             }
         }
-        Err("No Paradise Guitar Studio on the selected track.".into())
+        Err("No supported UA plug-in on the selected track. Supported: Paradise Guitar Studio and Electra 88.".into())
     }
 }
 
