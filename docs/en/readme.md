@@ -1,6 +1,6 @@
 # UAD Access for REAPER: user guide
 
-UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2) and Electra 88 Vintage Keys; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
+UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys and Waterfall B3 Organ; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
 
 **This is an alpha version (0.0.2-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
 
@@ -19,6 +19,7 @@ This version gives you a controls window shaped like each supported plug-in:
 
 - **Paradise Guitar Studio:** the signal chain as a tree, where you change, move and switch effects, with presets, preset search and a spoken tuner. See "The Paradise tree".
 - **Electra 88 Vintage Keys:** the piano, pedals, preamp, amp and studio rack as a tree, where you change and switch pedals and choose the amp model, with presets. Many of these controls can't be reached from REAPER at all, because Electra doesn't expose them as parameters. See "The Electra 88 tree".
+- **Waterfall B3 Organ:** the drawbars as registrations you can read and type in one go, plus the organ's setup that REAPER can't reach (keyboard split, transpose, MIDI channels, preamp tone, rotary microphones, tuning and noises), with presets. See "The Waterfall B3 tree".
 
 Other Universal Audio plug-ins aren't supported yet, and the actions ignore them. For those, use REAPER's and OSARA's own parameter access. Support for other complex UA plug-ins is planned; simple ones like compressors and EQs are already well covered by REAPER and OSARA.
 
@@ -26,7 +27,7 @@ Other Universal Audio plug-ins aren't supported yet, and the actions ignore them
 
 - REAPER 7 on Windows.
 - OSARA, which provides the speech.
-- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2 or Electra 88 Vintage Keys.
+- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2, Electra 88 Vintage Keys or Waterfall B3 Organ.
 
 ## Installing
 
@@ -53,7 +54,7 @@ UAD Access adds three actions to REAPER's Action List. They have no keyboard sho
 
 The title names the plug-in and its track, for example "Paradise Guitar Studio 2, track 1 guitar - UAD Access". Tab and Shift+Tab move between these parts:
 
-- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree" and "The Electra 88 tree" below).
+- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree", "The Electra 88 tree" and "The Waterfall B3 tree" below).
     - Up and Down arrows move between items. Right arrow opens a branch, Left arrow closes it or goes to its parent, as in any tree.
     - Ctrl+Right arrow and Ctrl+Left arrow change the selected item's value. Add Shift for a bigger step.
     - The new value is spoken after each change.
@@ -155,8 +156,28 @@ Ctrl+Shift+C speaks the whole chain, for example "Pedals: Wah off, Phaser off, C
 
 When you change a pedal, the amp model, or a delay's sync, the tree updates to show the right controls. Branches you opened stay open.
 
+## The Waterfall B3 tree
+
+REAPER already exposes Waterfall's playing controls (drawbars, vibrato, percussion, rotary speed). UAD Access adds two things: drawbar registrations you can read and set in one go, and the organ's setup controls, which REAPER can't reach at all. The branches, in order:
+
+1. **Upper:** speaks the upper manual's registration, the nine drawbars from 16' to 1', in the groups organists use. For example "Upper, 8 8, 8 0 0 0, 0 0 0" is the registration usually written 88 8000 000. Inside are the nine drawbars.
+2. **Lower:** the same for the lower manual.
+3. **Pedal:** the two pedal drawbars, for example "Pedal, 8 4".
+4. **Vibrato and Percussion:** vibrato on the upper and lower manuals, the vibrato and chorus setting (V-1 to C-3), and percussion on or off, volume, decay and harmonic.
+5. **Tone:** the volume switch, Preamp Tone, the swell pedal and reverb.
+6. **Rotary:** says ROTARY or DIRECT. Ctrl+Left and Ctrl+Right switch it. With the rotary speaker on, inside are its speed, volume, drive, microphone level and balance, the horn and drum microphones and their positions, pulley position, belt tension and mechanical noise. With DIRECT, these don't apply and aren't shown.
+7. **Keyboard:** the keyboard split (with Split Key and Split Swap when the split is on), transpose for each manual, the MIDI channel of the upper, lower and pedal parts, and what the sustain pedal (CC64) does.
+8. **Tuning and Noises:** master tune, the tuning offset, and the organ's noise floor, mechanical noise and key thuds.
+9. **Output:** the output level.
+
+Setting a whole registration: select Upper, Lower or Pedal in the tree, tab to "Type a value", type one digit from 0 to 8 per drawbar, and press Enter. For example `888000000` for the upper manual, or `84` for the pedals. Spaces and commas are ignored, so `88 8000 000` also works. You hear the new registration, read back from the organ. Each drawbar can still be changed on its own inside the branch.
+
+Ctrl+Shift+C speaks the whole sound, for example "Upper 8 8, 8 0 0 0, 0 0 0. Lower 8 4, 8 0 0 0, 0 0 0. Pedal 8 4. Vibrato C-3, upper. Percussion 3rd, soft, fast. Rotary slow."
+
+Waterfall's presets load from its preset files, like Electra's; search is by name.
+
 ## When it can't find the plug-in
 
-- **"No supported UA plug-in on the selected track":** select the track that has Paradise or Electra 88, or focus its FX window. Other UA plug-ins aren't supported yet.
+- **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88 or Waterfall B3, or focus its FX window. Other UA plug-ins aren't supported yet.
 - **"Could not find the control connection":** the plug-in may still be loading. Wait a moment and try again.
 - **Two copies of the same plug-in with identical settings:** UAD Access can't yet tell which is which. Change any control on the one you want, then try again.

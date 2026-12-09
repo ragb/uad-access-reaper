@@ -39,6 +39,9 @@ enum Request {
     Typed { id: String, text: String },
     /// Paradise: move the effect in slot `from` to slot `to` (same section), swapping.
     Move { from: String, to: String },
+    /// Set several choice controls at once (a Waterfall drawbar registration); `label` names
+    /// the group in what is said ("Upper").
+    SetChoices { ids: Vec<String>, values: Vec<String>, label: String },
     LoadPreset { uid: String },
     SavePreset { name: String },
 }
@@ -81,6 +84,10 @@ impl Session {
 
     pub fn adjust(&self, id: &str, adj: Adjust, origin: Origin) {
         let _ = self.tx.send(Request::Adjust { id: id.to_string(), adj, origin });
+    }
+
+    pub fn set_choices(&self, ids: Vec<String>, values: Vec<String>, label: String) {
+        let _ = self.tx.send(Request::SetChoices { ids, values, label });
     }
 
     pub fn move_effect(&self, from: &str, to: &str) {
@@ -246,6 +253,13 @@ impl Worker {
                 for id in [&from, &to] {
                     self.discard_pushes(id);
                     self.discard_pushes(&format!("{id}_power"));
+                }
+                return ev;
+            }
+            Request::SetChoices { ids, values, label } => {
+                let ev = self.set_choices(&ids, &values, &label).unwrap_or_else(|e| Event::Failed(e.to_string()));
+                for id in &ids {
+                    self.discard_pushes(id);
                 }
                 return ev;
             }
@@ -485,6 +499,31 @@ impl Worker {
             .iter()
             .position(|c| c.id == id)
             .ok_or_else(|| uapw::Error(format!("unknown control {id}")))
+    }
+
+    /// Set each control to the choice named in `values`, read them all back, and say the
+    /// result once: "Upper, 8 8, 8 0 0 0, 0 0 0" (or "No change, ...").
+    fn set_choices(&mut self, ids: &[String], values: &[String], label: &str) -> uapw::Result<Event> {
+        let mut idx = Vec::new();
+        let mut changed = Vec::new();
+        let mut any = false;
+        for (id, value) in ids.iter().zip(values) {
+            let i = self.find(id)?;
+            idx.push(i);
+            let c = self.controls[i].clone();
+            let Some(k) = c.string_values.iter().position(|s| s == value) else {
+                return Ok(Event::Failed(format!("{value} is not a setting of {}.", c.name)));
+            };
+            if c.string_value == *value {
+                continue;
+            }
+            self.set(i, "real_value", &c.real_values[k].clone())?;
+            any = true;
+            changed.push(self.controls[i].clone());
+        }
+        let now = crate::profile::registration_text(&self.controls, &idx);
+        let message = if any { format!("{label}, {now}") } else { format!("No change, {label}, {now}") };
+        Ok(Event::Moved { controls: changed, message, follow: String::new() })
     }
 
     /// Send a value, read the control back, store what the plug-in reports.

@@ -582,7 +582,7 @@ impl Dialog {
     /// on/off state).
     fn refresh_item(&mut self, control: usize) {
         for (pos, r) in self.shown.iter().enumerate() {
-            if r.control == Some(control) || r.slot.is_some_and(|s| s.power == Some(control)) {
+            if r.control == Some(control) || r.slot.is_some_and(|s| s.power == Some(control)) || r.summary.contains(&control) {
                 let mut text = wide(&profile::row_text(&self.controls, r));
                 let item = TVITEMEXW {
                     mask: TVIF_TEXT,
@@ -614,12 +614,30 @@ impl Dialog {
     }
 
     fn apply_typed(&mut self) {
-        let Some(i) = self.current else { return };
         let text = unsafe {
             let mut buf = [0u16; 256];
             let n = GetWindowTextW(self.value_edit, &mut buf);
             String::from_utf16_lossy(&buf[..n as usize]).trim().to_string()
         };
+        // A heading that sums up several controls (a Waterfall drawbar registration): the
+        // digits set them all at once, e.g. "888000000".
+        if let Some(row) = self.selected_row().filter(|r| r.control.is_none() && !r.summary.is_empty()).cloned() {
+            let label = row.label.clone().unwrap_or_default();
+            let n = row.summary.len();
+            match profile::parse_registration(&text, n) {
+                Some(digits) => {
+                    let ids = row.summary.iter().map(|&i| self.controls[i].id.clone()).collect();
+                    let values = digits.iter().map(|d| d.to_string()).collect();
+                    self.session.set_choices(ids, values, label);
+                }
+                None => host::speak(&format!(
+                    "Type {n} digits from 0 to 8, one for each {label} drawbar, for example {}.",
+                    "8".repeat(n.min(3)) + &"0".repeat(n.saturating_sub(3))
+                )),
+            }
+            return;
+        }
+        let Some(i) = self.current else { return };
         self.session.typed(&self.controls[i].id, text);
     }
 
