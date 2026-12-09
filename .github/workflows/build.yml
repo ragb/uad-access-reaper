@@ -38,7 +38,7 @@ jobs:
           if [ ! -f "/c/Program Files (x86)/NSIS/makensis.exe" ]; then
             choco install nsis --no-progress -y
           fi
-          "/c/Program Files (x86)/NSIS/makensis.exe" /VERSION
+          "/c/Program Files (x86)/NSIS/makensis.exe" -VERSION
       - name: Check the tag matches Cargo.toml
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
