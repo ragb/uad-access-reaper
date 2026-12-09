@@ -33,6 +33,10 @@ You need Rust (stable, MSVC toolchain) on Windows.
 
 The installer script, `installer/uad_access.nsi`, follows OSARA's: licence, standard or portable REAPER, the DLL into UserPlugins, and an uninstaller for standard installations. It runs without administrator rights and refuses to run while REAPER is open.
 
+Continuous integration (`.github/workflows/build.yml`, modelled on OSARA's) runs the tests and builds the installer for every push to `main` and every pull request; the installer is downloadable from the run's artifacts. Tests that need Paradise installed skip themselves on GitHub's machines.
+
+Releasing: set the version in `Cargo.toml` (for example `0.0.2-alpha`), commit, then push a matching tag (`git tag v0.0.2-alpha` and `git push origin v0.0.2-alpha`). CI checks that the tag matches, builds the installer and publishes a GitHub release with it; a version with a suffix such as `-alpha` becomes a pre-release.
+
 Source layout:
 
 - `src/lib.rs` is the entry point and registers the actions, the keyboard hook and the timer.

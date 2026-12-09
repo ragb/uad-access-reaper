@@ -2,3 +2,4 @@ target/
 captures/
 dist/
 __pycache__/
+.claude/
