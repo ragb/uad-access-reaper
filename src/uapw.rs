@@ -337,10 +337,20 @@ pub fn presets_path(plugin_id: &str) -> String {
     format!("/presets/plugins/{plugin_id}")
 }
 
-/// Every preset of the plug-in, factory and user, in the server's order.
+/// Whether an error says the server has no such object (older servers, such as Electra
+/// 88's, have no "/presets" at all).
+pub fn is_missing(e: &Error) -> bool {
+    e.0.contains("invalid_object")
+}
+
+/// Every preset of the plug-in, factory and user, in the server's order. A server without
+/// presets (Electra 88) gets them from the preset files instead (file_presets).
 pub fn load_presets(client: &mut Client, plugin_id: &str) -> Result<Vec<Preset>> {
     let base = format!("{}/presets", presets_path(plugin_id));
-    let folder = client.get(&base)?;
+    let folder = match client.get(&base) {
+        Err(e) if is_missing(&e) => return Ok(file_presets(plugin_id)),
+        other => other?,
+    };
     let uids: Vec<String> = folder
         .get("children")
         .and_then(Value::as_array)
@@ -365,4 +375,113 @@ pub fn load_presets(client: &mut Client, plugin_id: &str) -> Result<Vec<Preset>>
         }
     }
     Ok(out)
+}
+
+// ------------------------------------------------------------------ preset files
+//
+// Plug-ins whose server has no "/presets" (Electra 88) take a whole preset with the
+// "/effect/commands/set_preset" command: "Pass in JSON object with preset data. Same format
+// as a preset file." The files are JSON: {name, plugin_id, tags, uid, chunk: {controls}}.
+// Factory presets: …\Plug-Ins\<id>.lunacomponent\algo.bundle\Contents\Resources\presets.
+// User presets: Documents\Universal Audio\Presets\Plug-Ins\<id>.
+
+pub const SET_PRESET: &str = "/effect/commands/set_preset";
+
+/// The folders holding a plug-in's preset files: (folder, user presets?).
+fn preset_dirs(plugin_id: &str) -> Vec<(std::path::PathBuf, bool)> {
+    let mut out = Vec::new();
+    if let Some(common) = std::env::var_os("CommonProgramFiles") {
+        let p = std::path::PathBuf::from(common)
+            .join("Universal Audio")
+            .join("Plug-Ins")
+            .join(format!("{plugin_id}.lunacomponent"))
+            .join("algo.bundle")
+            .join("Contents")
+            .join("Resources")
+            .join("presets");
+        out.push((p, false));
+    }
+    if let Some(docs) = documents_dir() {
+        out.push((docs.join("Universal Audio").join("Presets").join("Plug-Ins").join(plugin_id), true));
+    }
+    out
+}
+
+/// The user's Documents folder, wherever it really is (it can be moved, e.g. into OneDrive).
+fn documents_dir() -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    unsafe {
+        let p = SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const _));
+        s.map(std::path::PathBuf::from)
+    }
+}
+
+/// Every preset file of the plug-in, parsed: (file contents, user preset?).
+fn preset_files(plugin_id: &str) -> Vec<(Value, bool)> {
+    let mut out = Vec::new();
+    for (dir, user) in preset_dirs(plugin_id) {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for e in entries.flatten() {
+            let path = e.path();
+            if path.extension().is_none_or(|x| !x.eq_ignore_ascii_case("json")) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
+            if v.get("uid").and_then(Value::as_str).is_some() && v.get("chunk").is_some() {
+                out.push((v, user));
+            }
+        }
+    }
+    out
+}
+
+/// The plug-in's presets from its preset files, factory then user, each sorted by name.
+/// These files have no description; the tags stand in for one.
+pub fn file_presets(plugin_id: &str) -> Vec<Preset> {
+    let mut out: Vec<Preset> = preset_files(plugin_id)
+        .into_iter()
+        .map(|(v, user)| {
+            let uid = v["uid"].as_str().unwrap_or_default().to_string();
+            let tags: Vec<&str> = v["tags"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            Preset {
+                name: v["name"].as_str().map(str::to_string).unwrap_or_else(|| uid.clone()),
+                description: if tags.is_empty() { String::new() } else { format!("Tags: {}.", tags.join(", ")) },
+                uid,
+                user,
+            }
+        })
+        .collect();
+    out.sort_by(|a, b| a.user.cmp(&b.user).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    out
+}
+
+/// The contents of the preset file with this uid, to pass to SET_PRESET.
+pub fn file_preset(plugin_id: &str, uid: &str) -> Option<Value> {
+    preset_files(plugin_id).into_iter().map(|(v, _)| v).find(|v| v["uid"].as_str() == Some(uid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Electra 88's factory presets, from its install folder (skipped when not installed).
+    #[test]
+    fn electra_preset_files() {
+        let presets = file_presets("uaudio_electra");
+        if presets.is_empty() {
+            eprintln!("Electra 88 not installed; skipped");
+            return;
+        }
+        let factory = presets.iter().filter(|p| !p.user).count();
+        println!("{} presets ({factory} factory); first: {} ({})", presets.len(), presets[0].name, presets[0].description);
+        assert!(factory >= 100, "{factory} factory presets");
+        let p = presets.iter().find(|p| p.name == "Bandpass Keys").expect("Bandpass Keys");
+        let doc = file_preset("uaudio_electra", &p.uid).expect("file by uid");
+        assert_eq!(doc["name"], "Bandpass Keys");
+        assert!(doc["chunk"]["controls"].as_object().is_some_and(|c| c.contains_key("pedal_fx_1")));
+    }
 }

@@ -380,7 +380,18 @@ impl Worker {
     /// plug-in reports afterwards.
     fn load_preset(&mut self, uid: &str) -> uapw::Result<Event> {
         let path = format!("{}/load", uapw::presets_path(&self.plugin_id));
-        self.client.post(&path, &serde_json::json!({ "uid": uid }))?;
+        match self.client.post(&path, &serde_json::json!({ "uid": uid })) {
+            // A server without presets (Electra 88) takes the preset file itself.
+            Err(e) if uapw::is_missing(&e) => {
+                let Some(doc) = uapw::file_preset(&self.plugin_id, uid) else {
+                    return Ok(Event::Failed("Could not find that preset's file.".into()));
+                };
+                self.client.post(uapw::SET_PRESET, &doc)?;
+            }
+            other => {
+                other?;
+            }
+        }
         self.resync()?;
         let (now, name) = (self.current_preset_uid(), self.current_preset_name());
         let message = if now == uid { format!("Loaded {name}") } else { format!("Did not load. The preset is still {name}.") };
@@ -391,7 +402,14 @@ impl Worker {
     /// check it is there.
     fn save_preset(&mut self, name: &str) -> uapw::Result<Event> {
         let path = format!("{}/save_as", uapw::presets_path(&self.plugin_id));
-        self.client.post(&path, &serde_json::json!({ "name": name }))?;
+        if let Err(e) = self.client.post(&path, &serde_json::json!({ "name": name })) {
+            if uapw::is_missing(&e) {
+                return Ok(Event::Failed(
+                    "This plug-in can't save presets from UAD Access yet. Use the Save button in the plug-in's own window.".into(),
+                ));
+            }
+            return Err(e);
+        }
         let presets = uapw::load_presets(&mut self.client, &self.plugin_id)?;
         let found = presets.iter().any(|p| p.user && p.name == name);
         let _ = self.events.send(Event::Presets(presets));
