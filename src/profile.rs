@@ -153,7 +153,7 @@ pub fn is_structural(plugin: Plugin, id: &str) -> bool {
     match plugin {
         Plugin::Paradise => id == "amp" || id == "tempo_source" || slot_of(id).is_some(),
         Plugin::Electra => {
-            matches!(id, "amp_model" | "tape_echo_sync" | "studio_delay_sync") || slot_of(id).is_some()
+            matches!(id, "amp_model" | "tape_echo_sync" | "studio_delay_sync" | "studio_eq_post_comp") || slot_of(id).is_some()
         }
     }
 }
@@ -372,14 +372,26 @@ fn electra_amp_prefix(model: &str) -> Option<&'static str> {
     })
 }
 
-/// The studio rack: (spoken name, id prefix); each unit's on/off is <prefix>power.
+/// The studio rack in signal order, as UA's manual lists it: "The five studio effects (EQ,
+/// Compression, Modulation, Delay, and Reverb) are fixed, but you can swap the locations of
+/// the EQ and Compressor" (studio_eq_post_comp On = Compressor first). (spoken name, id
+/// prefix); each unit's on/off is <prefix>power.
 const ELECTRA_STUDIO: [(&str, &str); 5] = [
     ("EQ", "studio_eq_"),
     ("Compressor", "studio_comp_"),
+    ("Modulation", "studio_mod_"),
     ("Delay", "studio_delay_"),
     ("Reverb", "studio_reverb_"),
-    ("Modulation", "studio_mod_"),
 ];
+
+/// The studio units in their current order: EQ and Compressor swap when EQ Post Comp is On.
+fn electra_studio_order(controls: &[Control], ix: &HashMap<&str, usize>) -> Vec<(&'static str, &'static str)> {
+    let mut units = ELECTRA_STUDIO.to_vec();
+    if ix.get("studio_eq_post_comp").is_some_and(|&i| controls[i].string_value == "On") {
+        units.swap(0, 1);
+    }
+    units
+}
 
 /// Controls never shown in the tree (the Filter still finds them): the on-screen keyboard's
 /// note trigger and the rotary speaker's animation angles.
@@ -404,7 +416,7 @@ fn electra_unused_time(controls: &[Control], ix: &HashMap<&str, usize>, id: &str
 ///                            holding its effect's knobs
 ///   Preamp                   volume, treble, bass, vibrato
 ///   Amp, Suitcase            (amp model) room level, then the model's own controls
-///   Studio                   EQ, Compressor, Delay, Reverb, Modulation, each with its on/off
+///   Studio                   EQ, Compressor, Modulation, Delay, Reverb (EQ and Compressor swap with EQ Post Comp), each with its on/off
 ///                            and its knobs
 ///   Output
 /// The tape echo and studio delay show only the time control in use (synced or ms).
@@ -480,7 +492,7 @@ fn electra_rows(controls: &[Control]) -> Vec<Row> {
     }
 
     rows.push(Row::heading("Studio", None));
-    for (name, prefix) in ELECTRA_STUDIO {
+    for (name, prefix) in electra_studio_order(controls, &ix) {
         let power_id = format!("{prefix}power");
         rows.push(Row { control: id(&power_id), label: Some(name.to_string()), slot: None, depth: 1 });
         with_prefix(&mut rows, prefix, &[power_id.as_str()], 2, "Studio ");
@@ -507,7 +519,7 @@ fn electra_summary(controls: &[Control]) -> String {
     }
     let pedals = if pedals.is_empty() { "none".to_string() } else { pedals.join(", ") };
     let amp = get("amp_model").map(|a| a.string_value.clone()).unwrap_or_default();
-    let studio: Vec<&str> = ELECTRA_STUDIO
+    let studio: Vec<&str> = electra_studio_order(controls, &ix)
         .iter()
         .filter(|(_, p)| get(&format!("{p}power")).is_some_and(|c| !is_off(c)))
         .map(|(n, _)| *n)
@@ -616,6 +628,16 @@ mod tests {
         assert_eq!(text[pos("EQ, ")], "EQ, On");
         assert!(text.iter().any(|t| t.starts_with("EQ Low Gain, ")));
         assert_eq!(text[pos("Delay, ")], "Delay, Off");
+        // The manual's order (EQ Post Comp is Off in the crawl, so EQ comes first).
+        let studio = pos("Studio");
+        let units: Vec<&str> = rows[studio + 1..]
+            .iter()
+            .zip(&text[studio + 1..])
+            .take_while(|(r, _)| r.depth > 0)
+            .filter(|(r, _)| r.depth == 1)
+            .map(|(_, t)| t.split(',').next().unwrap())
+            .collect();
+        assert_eq!(units, ["EQ", "Compressor", "Modulation", "Delay", "Reverb"]);
         // Synced delays show the note value, not the ms time.
         assert!(text.iter().any(|t| t.starts_with("Delay Time Sync, ")));
         assert!(!text.iter().any(|t| t.starts_with("Delay Time, ")));
