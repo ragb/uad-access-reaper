@@ -16,7 +16,7 @@ The goal is to add other complex UA plug-ins, one at a time, each with an interf
 
 Simpler UA plug-ins (compressors, EQs, preamps, single amps) aren't planned: REAPER's and OSARA's own parameter access already covers them well.
 
-**Status: alpha (0.0.1-alpha).** It works for its developer; expect rough edges and changes. Bug reports are welcome in the Issues.
+**Status: alpha (0.0.2-alpha).** It works for its developer; expect rough edges and changes. Bug reports are welcome in the Issues.
 
 **This is an independent project. It is not affiliated with, endorsed by or supported by Universal Audio.** Universal Audio, UAD and Paradise Guitar Studio are trademarks of their owners.
 
