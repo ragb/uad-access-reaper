@@ -32,6 +32,10 @@ pub const MINIMOOG: &str = "uaudio_minimoog";
 pub const VOCAL_SUITE: &str = "uaudio_topline_vocal_suite";
 /// Topline Vocal Tune (captures/ws-030.json).
 pub const VOCAL_TUNE: &str = "uaudio_topline_vocal_tune";
+/// Ravel Grand Piano (captures/ws-052.json).
+pub const RAVEL: &str = "uaudio_ravel";
+/// PolyMAX Synth (captures/ws-051.json).
+pub const POLYMAX: &str = "uaudio_polymax";
 
 /// The supported plug-ins, each with its own tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,6 +46,8 @@ pub enum Plugin {
     Minimoog,
     VocalSuite,
     VocalTune,
+    Ravel,
+    PolyMax,
 }
 
 impl Plugin {
@@ -53,6 +59,8 @@ impl Plugin {
             MINIMOOG => Some(Plugin::Minimoog),
             VOCAL_SUITE => Some(Plugin::VocalSuite),
             VOCAL_TUNE => Some(Plugin::VocalTune),
+            RAVEL => Some(Plugin::Ravel),
+            POLYMAX => Some(Plugin::PolyMax),
             _ => None,
         }
     }
@@ -205,6 +213,8 @@ pub fn rows(plugin: Plugin, controls: &[Control], filter: &str) -> Vec<Row> {
         Plugin::Minimoog => minimoog_rows(controls),
         Plugin::VocalSuite => vocal_suite_rows(controls),
         Plugin::VocalTune => vocal_tune_rows(controls),
+        Plugin::Ravel => ravel_rows(controls),
+        Plugin::PolyMax => polymax_rows(controls),
     }
 }
 
@@ -219,6 +229,7 @@ pub fn is_structural(plugin: Plugin, id: &str) -> bool {
         Plugin::Minimoog => false,
         Plugin::VocalSuite => id == "eq_dyn_swap",
         Plugin::VocalTune => false,
+        Plugin::Ravel | Plugin::PolyMax => false,
     }
 }
 
@@ -231,6 +242,8 @@ pub fn chain_summary(plugin: Plugin, controls: &[Control]) -> String {
         Plugin::Minimoog => minimoog_summary(controls),
         Plugin::VocalSuite => vocal_suite_summary(controls),
         Plugin::VocalTune => vocal_tune_summary(controls),
+        Plugin::Ravel => ravel_summary(controls),
+        Plugin::PolyMax => polymax_summary(controls),
     }
 }
 
@@ -923,10 +936,56 @@ fn vocal_suite_rows(controls: &[Control]) -> Vec<Row> {
             rows.push(Row { depth: 1, ..Row::heading(part, id(part_power)) });
             add(&mut rows, part_ids, 2);
         }
+        // Tune's custom scale (private data, see private_choices): "Custom Scale, On",
+        // holding the 12 notes, each Allowed, Removed or Ignored.
+        if name == "Tune" {
+            if let Some(custom) = id(&format!("{PRIVATE}tune_custom")) {
+                rows.push(Row { depth: 1, label: Some("Custom Scale".into()), ..Row::plain(custom, 1) });
+                for (note_id, _) in VS_NOTES {
+                    if let Some(i) = id(&format!("{PRIVATE}{note_id}")) {
+                        rows.push(Row::plain(i, 2));
+                    }
+                }
+            }
+        }
     }
     rows.push(Row::heading("Output", None));
     add(&mut rows, &["output_trim", "power", "ua_standard_master_tuning_offset"], 1);
     rows
+}
+
+const PRIVATE: &str = crate::uapw::PRIVATE_PREFIX;
+
+/// Vocal Suite's custom scale notes: private data id and name (its page: tuneIDs, noteNames).
+const VS_NOTES: [(&str, &str); 12] = [
+    ("tune_c", "C"),
+    ("tune_c_sharp", "C#"),
+    ("tune_d", "D"),
+    ("tune_d_sharp", "D#"),
+    ("tune_e", "E"),
+    ("tune_f", "F"),
+    ("tune_f_sharp", "F#"),
+    ("tune_g", "G"),
+    ("tune_g_sharp", "G#"),
+    ("tune_a", "A"),
+    ("tune_a_sharp", "A#"),
+    ("tune_b", "B"),
+];
+
+/// Settings a plug-in keeps in private data, to show as choice controls: (private data name,
+/// label, choices stored as 0, 1, 2...). Vocal Suite's custom scale, from its page code:
+/// tune_custom 0/1 (the custom scale is used), and per note 0 = Allow, 1 = Disallow,
+/// 2 = Ignore (its enum Allow/Disallow/Ignore/Current).
+pub fn private_choices(plugin_id: &str) -> Vec<(&'static str, &'static str, &'static [&'static str])> {
+    if plugin_id != VOCAL_SUITE {
+        return Vec::new();
+    }
+    let mut out: Vec<(&'static str, &'static str, &'static [&'static str])> =
+        vec![("tune_custom", "Custom Scale", &["Off", "On"])];
+    for (note_id, name) in VS_NOTES {
+        out.push((note_id, name, &["Allowed", "Removed", "Ignored"]));
+    }
+    out
 }
 
 /// The chain in one sentence: the modules that are on, in order, with their key setting,
@@ -1036,6 +1095,146 @@ fn vocal_tune_summary(controls: &[Control]) -> String {
         val("shift_enable").to_lowercase(),
         val("custom").to_lowercase(),
         note_set_text(controls, NoteSet::Allowed)
+    )
+}
+
+// ------------------------------------------------------------------ simple grouped panels
+
+/// A tree of plain groups: (heading, its on/off control or "", its controls). Controls not
+/// in the plug-in are skipped, and so are empty groups.
+fn grouped_rows(controls: &[Control], groups: &[(&str, &str, &[&str])]) -> Vec<Row> {
+    let ix = index(controls);
+    let mut rows = Vec::new();
+    for (name, power, ids) in groups {
+        let power = (!power.is_empty()).then(|| ix.get(power).copied()).flatten();
+        let members: Vec<usize> = ids.iter().filter_map(|id| ix.get(id).copied()).collect();
+        if members.is_empty() && power.is_none() {
+            continue;
+        }
+        rows.push(Row::heading(name, power));
+        rows.extend(members.into_iter().map(|i| Row::plain(i, 1)));
+    }
+    rows
+}
+
+fn value_of(controls: &[Control], id: &str) -> String {
+    controls.iter().find(|c| c.id == id).map(|c| c.string_value.clone()).unwrap_or_default()
+}
+
+// ------------------------------------------------------------------ Ravel Grand Piano
+
+/// Ravel: REAPER has volume, tone, mics and reverse mix; the rest of the piano's character
+/// (dynamics, polyphony, pedal, noises, reverb, tuning) is only reachable here.
+fn ravel_rows(controls: &[Control]) -> Vec<Row> {
+    grouped_rows(
+        controls,
+        &[
+            ("Sound", "", &["volume", "tone", "mics", "dynamics", "highest_dynamic", "reverse_mix"]),
+            ("Reverb", "", &["rev_length", "res_to_rev"]),
+            ("Pedal and Noises", "", &["pedal_type", "pedal_sound_volume", "key_noise_volume", "silent_note_vel"]),
+            ("Settings", "", &["polyphony", "tuning", "ua_standard_master_tuning_offset"]),
+        ],
+    )
+}
+
+/// E.g. "Volume 0.0 dB, tone 0.0, dynamics 0.0, highest dynamic LIMIT. Pedal Off. Polyphony Medium."
+fn ravel_summary(controls: &[Control]) -> String {
+    let v = |id: &str| value_of(controls, id);
+    format!(
+        "Volume {}, tone {}, dynamics {}, highest dynamic {}. Pedal {}. Polyphony {}.",
+        v("volume"),
+        v("tone"),
+        v("dynamics"),
+        v("highest_dynamic"),
+        v("pedal_type"),
+        v("polyphony")
+    )
+}
+
+// ------------------------------------------------------------------ PolyMAX
+
+/// PolyMAX: a flat panel; REAPER can't reach the arpeggiator, the modulation sources, the
+/// LFO shape and sync, the effect types, noise colour, voice panning or the playing setup.
+fn polymax_rows(controls: &[Control]) -> Vec<Row> {
+    grouped_rows(
+        controls,
+        &[
+            (
+                "Voice",
+                "",
+                &[
+                    "polyphony",
+                    "unison",
+                    "note_trigger_mode",
+                    "glide_rate",
+                    "voice_panning",
+                    "pitch_bend_range",
+                    "tuning",
+                    "ua_standard_master_tuning_offset",
+                ],
+            ),
+            ("Arpeggiator", "arp_enable", &["arp_mode", "arp_rate", "arp_range"]),
+            ("Oscillator 1", "", &["osc1_shape", "osc1_coarse_tune", "osc1_fine_tune", "osc1_fm_amount"]),
+            ("Oscillator 2", "", &["osc2_shape", "osc2_coarse_tune", "osc2_fine_tune", "osc2_sync"]),
+            ("Mixer", "", &["osc1_volume", "osc2_volume", "noise_volume", "noise_color"]),
+            (
+                "Filter",
+                "",
+                &["filter_mode", "filter_slope", "filter_cutoff_freq", "filter_resonance", "filter_env_amt", "filter_key_follow", "filter_lfo_amt"],
+            ),
+            (
+                "Filter Envelope",
+                "",
+                &["filter_env_attack", "filter_env_decay", "filter_env_sustain", "filter_env_release", "filter_env_velocity"],
+            ),
+            (
+                "Amp Envelope",
+                "",
+                &["amp_env_attack", "amp_env_decay", "amp_env_sustain", "amp_env_release", "amp_env_velocity"],
+            ),
+            (
+                "Modulation",
+                "",
+                &[
+                    "pitch_mod",
+                    "pitch_mod_source",
+                    "osc1_shape_mod",
+                    "osc1_shape_mod_source",
+                    "osc2_shape_mod",
+                    "osc2_shape_mod_source",
+                    "osc1_fm_mod",
+                    "osc1_fm_mod_source",
+                    "osc2_sync_mod",
+                    "osc2_sync_mod_source",
+                    "mod_wheel",
+                    "mod_wheel_amt",
+                    "mod_wheel_dest",
+                ],
+            ),
+            ("LFO", "", &["lfo_rate", "lfo_shape", "lfo_sync"]),
+            ("Mod FX", "mod_fx_enable", &["mod_fx_type", "mod_fx_rate", "mod_fx_depth"]),
+            ("Space FX", "", &["space_fx_type", "space_fx_amount", "space_fx_param1", "space_fx_param2"]),
+            ("Output", "", &["master_volume"]),
+        ],
+    )
+}
+
+/// E.g. "Osc 1 SAWTOOTH, osc 2 SAWTOOTH -12. Filter LP 4P, cutoff 30.0 k. Arpeggiator OUT.
+/// Mod FX OFF. Space FX HALL, amount 0."
+fn polymax_summary(controls: &[Control]) -> String {
+    let v = |id: &str| value_of(controls, id);
+    format!(
+        "Osc 1 {}, osc 2 {} {}. Filter {} {}, cutoff {}. Arpeggiator {}. Mod FX {}. Space FX {}, amount {}.",
+        v("osc1_shape"),
+        v("osc2_shape"),
+        v("osc2_coarse_tune"),
+        v("filter_mode"),
+        v("filter_slope"),
+        v("filter_cutoff_freq"),
+        v("arp_enable"),
+        v("mod_fx_enable"),
+        v("space_fx_type"),
+        v("space_fx_amount")
     )
 }
 
@@ -1599,5 +1798,71 @@ mod tests {
         controls.iter_mut().find(|c| c.id == "control_01").unwrap().name = dream.name.clone();
         assert_eq!(auto_slot_holding(&controls, &dream), Some(1));
         assert_eq!(first_free_auto_slot(&controls), Some(2));
+    }
+
+    /// Every control of a grouped panel appears exactly once in its tree.
+    fn check_grouped(plugin: Plugin, file: &str, tops: &[&str]) -> Option<Vec<String>> {
+        let controls = crawl_controls(file)?;
+        let rows = rows(plugin, &controls, "");
+        let text: Vec<String> = rows.iter().map(|r| row_text(&controls, r)).collect();
+        println!("{}", chain_summary(plugin, &controls));
+        for (r, t) in rows.iter().zip(&text) {
+            println!("{}{t}", "    ".repeat(r.depth as usize));
+        }
+        let shown: Vec<usize> = rows.iter().filter_map(|r| r.control).collect();
+        let unique: std::collections::HashSet<usize> = shown.iter().copied().collect();
+        assert_eq!(unique.len(), shown.len(), "a control appears twice");
+        let missing: Vec<&str> =
+            (0..controls.len()).filter(|i| !unique.contains(i)).map(|i| controls[i].id.as_str()).collect();
+        assert!(missing.is_empty(), "left out of the tree: {missing:?}");
+        let got: Vec<String> = rows.iter().filter(|r| r.depth == 0).map(|r| r.label.clone().unwrap_or_default()).collect();
+        assert_eq!(got, tops);
+        Some(text)
+    }
+
+    /// Ravel (captures/ws-052.json, crawled 2026-12-09).
+    #[test]
+    fn ravel_layout() {
+        assert_eq!(Plugin::from_id(RAVEL), Some(Plugin::Ravel));
+        check_grouped(Plugin::Ravel, "ws-052.json", &["Sound", "Reverb", "Pedal and Noises", "Settings"]);
+    }
+
+    /// PolyMAX (captures/ws-051.json, crawled 2026-12-09).
+    #[test]
+    fn polymax_layout() {
+        assert_eq!(Plugin::from_id(POLYMAX), Some(Plugin::PolyMax));
+        let Some(text) = check_grouped(
+            Plugin::PolyMax,
+            "ws-051.json",
+            &[
+                "Voice",
+                "Arpeggiator",
+                "Oscillator 1",
+                "Oscillator 2",
+                "Mixer",
+                "Filter",
+                "Filter Envelope",
+                "Amp Envelope",
+                "Modulation",
+                "LFO",
+                "Mod FX",
+                "Space FX",
+                "Output",
+            ],
+        ) else {
+            return;
+        };
+        assert!(text.iter().any(|t| t == "Arpeggiator, OUT"));
+        assert!(text.iter().any(|t| t == "Mod FX, OFF"));
+    }
+
+    /// Vocal Suite's custom scale entries, as choice controls.
+    #[test]
+    fn vocal_suite_private_choices() {
+        let p = private_choices(VOCAL_SUITE);
+        assert_eq!(p.len(), 13);
+        assert_eq!(p[0], ("tune_custom", "Custom Scale", &["Off", "On"][..]));
+        assert_eq!(p[2], ("tune_c_sharp", "C#", &["Allowed", "Removed", "Ignored"][..]));
+        assert!(private_choices(ELECTRA).is_empty());
     }
 }

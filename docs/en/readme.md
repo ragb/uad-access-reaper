@@ -1,6 +1,6 @@
 # UAD Access for REAPER: user guide
 
-UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog, Topline Vocal Suite and Topline Vocal Tune; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
+UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog, Ravel Grand Piano, PolyMAX Synth, Topline Vocal Suite and Topline Vocal Tune; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
 
 **This is an alpha version (0.0.2-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
 
@@ -22,6 +22,8 @@ This version gives you a controls window shaped like each supported plug-in:
 - **Waterfall B3 Organ:** the drawbars as registrations you can read and type in one go, plus the organ's setup that REAPER can't reach (keyboard split, transpose, MIDI channels, preamp tone, rotary microphones, tuning and noises), with presets. See "The Waterfall B3 tree".
 - **Minimoog:** the front panel grouped as on the instrument, including the switches REAPER can't reach (oscillator modulation, oscillator 3 keyboard control, modulation sources, the feedback input, velocity and keyboard settings), with presets. See "The Minimoog tree".
 - **Topline Vocal Suite:** the whole vocal chain as modules you can switch on and off, with their styles and types, none of which REAPER can reach for most modules, with presets. See "The Topline Vocal Suite tree".
+- **Ravel Grand Piano:** the piano's settings, most of which REAPER can't reach (dynamics, polyphony, pedal, noises, reverb, tuning). See "Ravel and PolyMAX".
+- **PolyMAX Synth:** the panel grouped as on the instrument, including the arpeggiator, the modulation sources and the effect types, which REAPER can't reach. See "Ravel and PolyMAX".
 - **Topline Vocal Tune:** an accessible editor for its custom scale (which notes are allowed and which are ignored), plus its MIDI settings and Live or Mixing mode, which REAPER can't reach. See "The Topline Vocal Tune tree".
 
 Other Universal Audio plug-ins aren't supported yet, and the actions ignore them. For those, use REAPER's and OSARA's own parameter access. Support for other complex UA plug-ins is planned; simple ones like compressors and EQs are already well covered by REAPER and OSARA.
@@ -30,7 +32,7 @@ Other Universal Audio plug-ins aren't supported yet, and the actions ignore them
 
 - REAPER 7 on Windows.
 - OSARA, which provides the speech.
-- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2, Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog, Topline Vocal Suite or Topline Vocal Tune.
+- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2, Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog, Ravel Grand Piano, PolyMAX Synth, Topline Vocal Suite or Topline Vocal Tune.
 
 ## Installing
 
@@ -57,7 +59,7 @@ UAD Access adds three actions to REAPER's Action List. They have no keyboard sho
 
 The title names the plug-in and its track, for example "Paradise Guitar Studio 2, track 1 guitar - UAD Access". Tab and Shift+Tab move between these parts:
 
-- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree", "The Electra 88 tree", "The Waterfall B3 tree", "The Minimoog tree", "The Topline Vocal Suite tree" and "The Topline Vocal Tune tree" below).
+- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree", "The Electra 88 tree", "The Waterfall B3 tree", "The Minimoog tree", "The Topline Vocal Suite tree", "The Topline Vocal Tune tree" and "Ravel and PolyMAX" below).
     - Up and Down arrows move between items. Right arrow opens a branch, Left arrow closes it or goes to its parent, as in any tree.
     - Ctrl+Right arrow and Ctrl+Left arrow change the selected item's value. Add Shift for a bigger step.
     - The new value is spoken after each change.
@@ -217,7 +219,7 @@ The Minimoog's presets load from its preset files, like Electra's; search is by 
 Topline Vocal Suite is a chain of modules. REAPER can't switch most of them on or off (only Modulation, Delay, Reverb and FX Duck), and can't choose any style or type: analog circuit and tone, compression style, EQ curve, modulation, delay and reverb types. UAD Access shows the modules in processing order, as the plug-in's navigation bar does. Each says whether it's on, for example "Reverb, On"; Ctrl+Left and Ctrl+Right switch it. Inside are its controls, and some modules have parts with their own switch.
 
 1. **Input:** Input Trim.
-2. **Tune:** key, scale, speed, depth and reference.
+2. **Tune:** key, scale, speed, depth and reference, and **Custom Scale**: it says whether the custom scale is on (Ctrl+Left and Ctrl+Right switch it), and holds the 12 notes, C to B. Each note says "Allowed", "Removed" or "Ignored" (left uncorrected); Ctrl+Left and Ctrl+Right step through the three, or type the word in "Type a value". Unlike Vocal Tune, Vocal Suite has one setting per note for every octave.
 3. **Shift:** pitch, formant, link, mix and mode (Live or Mixing).
 4. **Analog:** circuit and tone, and its two parts, **Color** and **Saturate**, each with its own switch and amount.
 5. **Dynamics:** its three parts, **Compression** (amount and style), **Gate** (threshold) and **De-Esser** (amount and solo), each with its own switch.
@@ -255,8 +257,34 @@ Editing the custom scale:
 
 Ctrl+Shift+C speaks the main settings, for example "Key C, Chromatic, speed 40. Shift on. Custom scale off; allowed notes: all 12."
 
+## Ravel and PolyMAX
+
+These two are flat panels, grouped as on the instrument, with UA's names for the controls.
+
+**Ravel Grand Piano:** REAPER only has volume, tone, mics and reverse mix. The branches:
+
+1. **Sound:** volume, tone, mics, dynamics, highest dynamic and reverse mix.
+2. **Reverb:** length and resonance to reverb.
+3. **Pedal and Noises:** pedal type, pedal sound volume, key noise volume and silent note velocity.
+4. **Settings:** polyphony, tuning and the tuning offset.
+
+**PolyMAX Synth:** REAPER can't reach the arpeggiator, the modulation sources, the LFO shape and sync, the effect types, noise colour, voice panning or the playing setup. The branches:
+
+1. **Voice:** polyphony, unison, note trigger mode, glide, voice panning, pitch-bend range and tuning.
+2. **Arpeggiator:** says OUT or IN (off or on, as UA labels it); Ctrl+Left and Ctrl+Right switch it. Inside are its mode, rate and range.
+3. **Oscillator 1** and **Oscillator 2:** shape, coarse and fine tune, and FM amount or sync.
+4. **Mixer:** the two oscillators' and the noise's volume, and noise colour.
+5. **Filter**, **Filter Envelope** and **Amp Envelope.**
+6. **Modulation:** each modulation amount followed by its source (LFO or envelope), and the mod wheel's amount and destination.
+7. **LFO:** rate, shape and sync.
+8. **Mod FX:** says ON or OFF; inside are its type (phaser, flanger or chorus), rate and depth.
+9. **Space FX:** type (delay, delay BPM, spring or hall), amount and its two parameters.
+10. **Output:** master volume.
+
+Ctrl+Shift+C speaks a short summary of each: for Ravel the volume, tone, dynamics, pedal and polyphony; for PolyMAX the oscillators, filter, arpeggiator and effects.
+
 ## When it can't find the plug-in
 
-- **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88, Waterfall B3, the Minimoog, Topline Vocal Suite or Topline Vocal Tune, or focus its FX window. Other UA plug-ins aren't supported yet.
+- **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88, Waterfall B3, the Minimoog, Ravel, PolyMAX, Topline Vocal Suite or Topline Vocal Tune, or focus its FX window. Other UA plug-ins aren't supported yet.
 - **"Could not find the control connection":** the plug-in may still be loading. Wait a moment and try again.
 - **Two copies of the same plug-in with identical settings:** UAD Access can't yet tell which is which. Change any control on the one you want, then try again.

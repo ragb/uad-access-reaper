@@ -245,7 +245,7 @@ fn connect_and_load(wanted: &host::Wanted) -> Result<Loaded, String> {
     let result = crate::discovery::connect(wanted, &mut report);
     host::log(&format!("port choice: {report:?}"));
     let (mut client, info) = result?;
-    let controls = match uapw::load_controls(&mut client) {
+    let mut controls = match uapw::load_controls(&mut client) {
         Ok(c) if !c.is_empty() => c,
         Ok(_) => return Err(format!("{} reported no controls.", info.name)),
         Err(e) => return Err(format!("Could not read the controls: {e}")),
@@ -256,6 +256,13 @@ fn connect_and_load(wanted: &host::Wanted) -> Result<Loaded, String> {
     client
         .subscribe_all(&subs)
         .map_err(|e| format!("Could not follow the plug-in's changes: {e}"))?;
+    // Settings kept in private data, shown as choice controls (Vocal Suite's custom scale).
+    for (name, label, choices) in crate::profile::private_choices(&info.plugin_id) {
+        match uapw::private_choice(&mut client, name, label, choices) {
+            Ok(c) => controls.push(c),
+            Err(e) => host::log(&format!("private data {name}: {e}")),
+        }
+    }
     // Presets are optional: a plug-in without them still gets its controls.
     let presets = uapw::load_presets(&mut client, &info.plugin_id).unwrap_or_else(|e| {
         host::log(&format!("presets: {e}"));
