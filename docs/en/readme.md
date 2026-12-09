@@ -1,6 +1,6 @@
 # UAD Access for REAPER: user guide
 
-UAD Access gives screen reader users access to Universal Audio's Paradise Guitar Studio (versions 1 and 2, UADx or UAD Native, VST3) inside REAPER. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
+UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio, versions 1 and 2; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
 
 **This is an alpha version (0.0.1-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
 
@@ -17,7 +17,7 @@ Paradise draws its interface as a web page that screen readers can't use. Behind
 
 This version gives you a controls window for Paradise Guitar Studio that shows the signal chain and lets you change, move and switch effects, with presets and preset search. It also speaks Paradise's tuner.
 
-Other Universal Audio plug-ins are not supported: for those, use REAPER's and OSARA's own parameter access. The actions ignore them.
+Other Universal Audio plug-ins aren't supported yet, and the actions ignore them. For those, use REAPER's and OSARA's own parameter access. Support for other complex UA plug-ins, such as Electra 88 Vintage Keys, is planned; simple ones like compressors and EQs are already well covered by REAPER and OSARA.
 
 ## Requirements
 
@@ -127,6 +127,6 @@ Every change is read back from the plug-in, and what you hear is the actual resu
 
 ## When it can't find the plug-in
 
-- **"No Paradise Guitar Studio on the selected track":** select the track that has Paradise, or focus its FX window. Other UA plug-ins are not supported.
+- **"No Paradise Guitar Studio on the selected track":** select the track that has Paradise, or focus its FX window. Other UA plug-ins aren't supported yet.
 - **"Could not find the control connection":** the plug-in may still be loading. Wait a moment and try again.
 - **Two copies of the same plug-in with identical settings:** UAD Access can't yet tell which is which. Change any control on the one you want, then try again.

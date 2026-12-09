@@ -4,7 +4,7 @@ version = "0.0.1-alpha"
 edition = "2021"
 authors = ["Rui Batista <ruiandrebatista@gmail.com>"]
 license = "GPL-2.0-only"
-description = "UAD Access for REAPER: screen reader access to Paradise Guitar Studio through OSARA"
+description = "UAD Access for REAPER: screen reader access to complex Universal Audio plug-ins (Paradise Guitar Studio for now) through OSARA"
 publish = false
 
 [lib]
