@@ -1,6 +1,20 @@
 # UAD Access for REAPER
 
-A REAPER extension that gives screen reader users access to Universal Audio's Paradise Guitar Studio (versions 1 and 2; UADx and UAD Native, VST3). It speaks through [OSARA](https://osara.reaperaccessibility.com/). Other UA plug-ins are deliberately not supported: REAPER's and OSARA's own parameter access already covers them.
+A REAPER extension that gives screen reader users access to Universal Audio's complex UADx and UAD Native plug-ins (VST3): the ones whose interface is a web page screen readers can't use, and whose structure (effect slots, swappable models, hidden controls) a plain parameter list doesn't convey. It speaks through [OSARA](https://osara.reaperaccessibility.com/).
+
+## Supported plug-ins
+
+Supported now:
+
+- **Paradise Guitar Studio** and **Paradise Guitar Studio 2**: the whole chain as a tree in signal order, effect slots, amp and cab choice, presets with UA's preset search, and the tuner.
+
+The goal is to add other complex UA plug-ins, one at a time, each with an interface shaped like the plug-in. Candidates, from a survey of the installed UA plug-ins:
+
+- **Electra 88 Vintage Keys**: three pedal slots, switchable amp and speaker models, and a studio effects rack. Much of the Paradise work carries over.
+- **Anthem Synth**: its 16-step sequencer, as a step grid.
+- **Opal Morphing Synth**: its multi-segment envelopes.
+
+Simpler UA plug-ins (compressors, EQs, preamps, single amps) aren't planned: REAPER's and OSARA's own parameter access already covers them well.
 
 **Status: alpha (0.0.1-alpha).** It works for its developer; expect rough edges and changes. Bug reports are welcome in the Issues.
 
@@ -10,7 +24,7 @@ The user guide is in [docs/en/readme.md](docs/en/readme.md).
 
 ## How it works
 
-Paradise draws its interface as a web page (WebView2) that has no accessibility information. Each plug-in instance also runs a small local control server inside REAPER. Its own page uses this server to read and change every control. The server speaks a simple text protocol over WebSocket, and UAD Access uses the same protocol:
+UA's current plug-ins, Paradise included, draw their interface as a web page (WebView2) that has no accessibility information. Each plug-in instance also runs a small local control server inside REAPER. Its own page uses this server to read and change every control. The server speaks a simple text protocol over WebSocket, and UAD Access uses the same protocol:
 
 - It connects only to 127.0.0.1, inside the REAPER process.
 - It finds each instance's port among REAPER's listening ports, and asks it which plug-in it is.
