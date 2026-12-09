@@ -1,0 +1,45 @@
+[package]
+name = "uad-access"
+version = "0.0.1-alpha"
+edition = "2021"
+authors = ["Rui Batista <ruiandrebatista@gmail.com>"]
+license = "GPL-2.0-only"
+description = "UAD Access for REAPER: screen reader access to Paradise Guitar Studio through OSARA"
+publish = false
+
+[lib]
+# REAPER only loads extension DLLs whose name starts with "reaper_".
+name = "reaper_uad_access"
+crate-type = ["cdylib"]
+
+[dependencies]
+# reaper-rs is MIT licensed. Pinned to the revision this was written against.
+reaper-low = { git = "https://github.com/helgoboss/reaper-rs.git", rev = "afa8d645525204b3d35e82e53fdce40b0d484d1b" }
+reaper-macros = { git = "https://github.com/helgoboss/reaper-rs.git", rev = "afa8d645525204b3d35e82e53fdce40b0d484d1b" }
+# MIT OR Apache-2.0; used under MIT (GPL-2.0 compatible).
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+serde_json = "1"
+unicode-normalization = "0.1"
+base64 = "0.22"
+windows-core = "0.58"
+windows = { version = "0.58", features = [
+    "implement",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Controls",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+lto = true
+opt-level = 3

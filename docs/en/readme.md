@@ -1,0 +1,132 @@
+# UAD Access for REAPER: user guide
+
+UAD Access gives screen reader users access to Universal Audio's Paradise Guitar Studio (versions 1 and 2, UADx or UAD Native, VST3) inside REAPER. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
+
+**This is an alpha version (0.0.1-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
+
+UAD Access is an independent project. It is not affiliated with, endorsed by or supported by Universal Audio.
+
+## What it does
+
+Paradise draws its interface as a web page that screen readers can't use. Behind that page, the plug-in has its own control channel. UAD Access talks to that channel directly. This means:
+
+- you get every control by its real name, with its value as the plug-in displays it, units included (for example "Output, -8 dB" or "Ratio, 4:1");
+- you get the controls REAPER can't automate as well;
+- the plug-in window doesn't need to be open;
+- after every change, UAD Access reads the value back from the plug-in and tells you the actual result. If nothing changed, it says "No change".
+
+This version gives you a controls window for Paradise Guitar Studio that shows the signal chain and lets you change, move and switch effects, with presets and preset search. It also speaks Paradise's tuner.
+
+Other Universal Audio plug-ins are not supported: for those, use REAPER's and OSARA's own parameter access. The actions ignore them.
+
+## Requirements
+
+- REAPER 7 on Windows.
+- OSARA, which provides the speech.
+- Paradise Guitar Studio or Paradise Guitar Studio 2, UADx or UAD Native, in VST3 format.
+
+## Installing
+
+1. Quit REAPER. The installer won't run while REAPER is open.
+2. Run `uad_access_<version>.exe`. It works like OSARA's installer:
+   - accept the licence;
+   - choose "Standard installation" for a normal REAPER, or "Portable installation" and then the portable REAPER's folder;
+   - UAD Access installs into REAPER's UserPlugins folder. It doesn't need administrator rights.
+3. Start REAPER.
+
+The installer also puts this guide (readme.md) and the licence in a "UAD Access" folder inside REAPER's resource folder. To update, run the new installer over the old one.
+
+To uninstall a standard installation, use "UAD Access for REAPER" in Windows' Installed apps, with REAPER closed. For a portable installation, delete `reaper_uad_access.dll` from its UserPlugins folder, and the "UAD Access" folder.
+
+## Actions
+
+UAD Access adds three actions to REAPER's Action List. They have no keyboard shortcut by default, so assign your own: in the Actions window, search for "UAD Access", select the action, and choose "Add" under Shortcuts.
+
+- **UAD Access: Open controls of the Paradise Guitar Studio in focus or on the selected track.** Opens the controls window. It acts on the Paradise whose FX window has focus. If no Paradise window has focus, it acts on the first Paradise on the first selected track, looking first in the track's FX and then in its input FX. The window title says "input FX" when it's on one.
+- **UAD Access: Presets of the Paradise Guitar Studio in focus or on the selected track.** Opens the Presets window, with the controls window behind it.
+- **UAD Access: Save a diagnostic capture of the Paradise Guitar Studio in focus or on the selected track.** Writes a text file describing the plug-in and everything UAD Access sees, and tells you where it saved it. Send that file to the developer when something doesn't work.
+
+## The controls window
+
+The title names the plug-in and its track, for example "Paradise Guitar Studio 2, track 1 guitar - UAD Access". Tab and Shift+Tab move between these parts:
+
+- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree" below).
+  - Up and Down arrows move between items. Right arrow opens a branch, Left arrow closes it or goes to its parent, as in any tree.
+  - Ctrl+Right arrow and Ctrl+Left arrow change the selected item's value. Add Shift for a bigger step.
+  - The new value is spoken after each change.
+- **Value:** a slider for the selected control. Its spoken value is the plug-in's own text.
+  - Up or Right arrow: next value, or a small step up.
+  - Down or Left arrow: previous value, or a small step down.
+  - Page Up and Page Down: a big step up or down.
+  - Home: the minimum, or the first choice.
+  - End: the maximum, or the last choice.
+- **Type a value:** type a number (for example `-6`, or `-6,5` or `-6.5` with decimals), or the name or start of a choice (for example `4:1`), then press Enter. The result is spoken.
+- **Filter:** type part of a control's name to shorten the list. The filter always searches every control, including the ones the Paradise view leaves out.
+- **Presets...:** opens the Presets window (below). Ctrl+P does the same from anywhere in the controls window.
+- **Close:** closes the window. Escape also closes it.
+
+Small steps go to the next value the plug-in actually displays, so you never hear the same value twice. At the end of a range you'll hear "No change" with the value.
+
+If you change a control with the mouse or by automation while the window is open, the tree updates to match. After a preset loads, from this window or anywhere else, UAD Access re-reads every control, because the plug-in doesn't announce those changes itself. A preset loaded from elsewhere is announced as "Preset" and its name.
+
+Undo works exactly as it does with the plug-in's own window: REAPER's undo covers the controls Paradise exposes to REAPER as parameters (the ones you can also automate). Changes to the other controls aren't undoable, in UA's window or here.
+
+## The Presets window
+
+Open it with the Presets button or Ctrl+P in the controls window, or straight from REAPER with the action "UAD Access: Presets of the Paradise Guitar Studio in focus or on the selected track". It works like the plug-in's own preset browser:
+
+- **Search:** type and press Enter.
+  - The label reads "Search, describe your tone". Type a description such as "crunchy verby rhythm" or "clean with tape echo". UAD Access says how many presets it found and the first one, and moves you to the list.
+  - Paradise Guitar Studio 2: this is the same search as "Describe your tone" in UA's own browser.
+  - Paradise Guitar Studio 1: UA's own window has no search, but the plug-in ships a search index, and UAD Access uses it.
+  - Either way, UAD Access uses the AI model and the search index that come with the plug-in, so there's nothing extra to download. The first search after REAPER starts takes a moment while the model loads.
+  - If the search index files are missing, the label reads "Search by name", and the list shows the presets whose name contains what you typed.
+  - Pressing Enter with the field empty shows all presets again.
+- **Presets:** all presets, or the search results. Your own are marked "(user)". Moving to a preset loads it after a short pause, so you can arrow through and hear each one. UAD Access then says "Loaded" and the preset's name.
+- **Description:** the selected preset's description, as UA wrote it.
+- **Save preset as:** saves the current settings as a new user preset. REAPER asks for the name. UAD Access then checks the preset list and tells you whether it's there.
+- **Close:** returns to the controls window. Escape does the same.
+
+## The Paradise tree
+
+Paradise 2 has 643 controls and Paradise 1 has 499, but most belong to effects and amps that aren't in use. The Controls tree shows only what's in use, in signal order. Both versions work the same way; version 1 just has fewer amps, cabs and effects to choose from. The top-level branches are:
+
+1. **Input:** Input Trim and Input Mode.
+2. **Gate, Off:** Ctrl+Left and Ctrl+Right turn the noise gate on or off. Inside are its knobs and Gate Position.
+3. **Pre-FX, On:** Ctrl+Left and Ctrl+Right turn the whole section on or off. Inside are Pre-FX Output and the five slots. Each slot reads like "Slot 3, Gold Overdrive, off" or "Slot 2, empty". Inside a slot are that effect's knobs, named without the section prefix, for example "Gold Overdrive Gain, 6.0".
+4. **Amp, Beast '83:** Ctrl+Left and Ctrl+Right change the amp model. Inside are Amp Power, Amp Output and only that amp's knobs.
+5. **Cab, 4x12 Stripped GB:** Ctrl+Left and Ctrl+Right change the cab and mic. Inside are Room and Room Type.
+6. **Post-FX, On:** the same layout as Pre-FX.
+7. **Output:** Output, Limiter and Power.
+8. **Tempo, DAW:** the tempo the delays and modulation follow. Ctrl+Left and Ctrl+Right switch between DAW and Manual. Tempo Manual appears inside only when it's set to Manual.
+9. **Tuner, Off:** Ctrl+Left and Ctrl+Right turn the tuner on or off. Inside are Tuner Mode, Tuner Reference A and Tuner Mute Output.
+
+When you change a slot's effect or the amp, the tree updates to show the new knobs. Branches you opened stay open.
+
+Keys on a slot in the Controls tree. Enter only works on the slot item itself; the other keys also work on any of the slot effect's knobs, and after Delete or a move the selection goes to the slot:
+
+- Ctrl+Left and Ctrl+Right arrows: the previous or next effect for this slot. Each section can hold each effect only once. If you choose an effect that's already in another slot of the section, the plug-in swaps the two slots.
+- Enter: opens the effect picker (see below).
+- Space: turns the slot's effect on or off. In the plug-in's window, this is Shift-click.
+- Delete: empties the slot. In the plug-in's window, this is the X button.
+- Ctrl+Up arrow and Ctrl+Down arrow: move the effect one slot earlier or later in the chain. This works the same way as dragging in the plug-in's window: the two effects swap places, and each keeps its on/off state and its settings. You hear where the effect ended up, for example "Gold Overdrive, slot 2, swapped with TS Overdrive", and the selection follows the effect.
+
+Choosing an effect, amp or cab: press Enter on a slot, on "Amp" or on "Cab". A picker opens, like the gallery in the plug-in's window:
+
+- **Choices:** a tree of UA's categories, for example "Distortion, 6" or "Modulation, 8". The current choice is selected, with its category open, and marked "current". For slots, an effect that's already in another slot of the section is marked, for example "in slot 2"; choosing it swaps the two slots.
+- **Description:** UA's description of the selected choice, then its tags, which usually name the real gear it's based on.
+- **Choose:** Enter chooses the selected item. On a category, Enter opens or closes it. The result is read back and spoken.
+- **Cancel:** Escape closes the picker without changing anything.
+
+Anywhere in the window:
+
+- Ctrl+T: turns the tuner on or off. While it's on and you play, UAD Access says the note and how far off it is, for example "E 2, 12 cents flat", "A 2, 5 cents sharp" or "E 2, in tune". A new note is spoken right away; otherwise it speaks at most twice a second, and only when something changed. Tuner Mute Output, in the Tuner branch, silences the output while you tune.
+- Ctrl+Shift+C: speaks the whole chain, for example "Pre-FX: TS Overdrive, Gold Overdrive off. Amp: Beast '83, 4x12 Stripped GB. Post-FX: Studio EQ off, 1176 Compressor, Reverse Delay, Shimmer Reverb."
+
+Every change is read back from the plug-in, and what you hear is the actual result.
+
+## When it can't find the plug-in
+
+- **"No Paradise Guitar Studio on the selected track":** select the track that has Paradise, or focus its FX window. Other UA plug-ins are not supported.
+- **"Could not find the control connection":** the plug-in may still be loading. Wait a moment and try again.
+- **Two copies of the same plug-in with identical settings:** UAD Access can't yet tell which is which. Change any control on the one you want, then try again.

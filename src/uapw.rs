@@ -1,0 +1,368 @@
+//! Client for the local control server that every Universal Audio web-GUI plug-in runs
+//! ("UAPW", the name its /status node reports).
+//!
+//! Learned from Phase 0 captures (captures/ws-001..008):
+//! - Each plug-in instance listens on its own TCP port inside reaper.exe and speaks WebSocket.
+//!   It answers whether or not the plug-in window is open (ws-008).
+//! - Requests are text lines: "<action> <path>[?query] [data]", action = get/set/post/subscribe.
+//!   Data is JSON-ish: strings quoted, numbers and booleans bare (GUI bundle.js, map `Ot`).
+//! - Replies are JSON objects {"path", "data"} or {"path", "error"}. After a set the server
+//!   pushes the changed properties, e.g. ".../string_value/value" (ws-005).
+//! - "/effect" holds name, plugin_id, preset_name; "/effect/controls/<id>" one control each.
+
+use serde_json::Value;
+use std::collections::VecDeque;
+use std::io::ErrorKind;
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
+use tungstenite::{Message, WebSocket};
+
+pub const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
+pub const REPLY_TIMEOUT: Duration = Duration::from_millis(1500);
+const POLL: Duration = Duration::from_millis(20);
+/// The server closes a connection after 60 s without a request from the client; WebSocket
+/// pings don't count (tested on Paradise 2, 2026-12-09). So send a small request this often.
+const KEEP_ALIVE: Duration = Duration::from_secs(20);
+
+pub struct Client {
+    pub port: u16,
+    ws: WebSocket<TcpStream>,
+    /// Messages that arrived while waiting for something else (pushed changes).
+    pending: VecDeque<Value>,
+    last_sent: Instant,
+}
+
+#[derive(Debug)]
+pub struct Error(pub String);
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+fn err<E: std::fmt::Display>(what: &str) -> impl FnOnce(E) -> Error + '_ {
+    move |e| Error(format!("{what}: {e}"))
+}
+
+impl Client {
+    /// Connect to 127.0.0.1:port. Only ever the local machine.
+    pub fn connect(port: u16) -> Result<Client> {
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT).map_err(err("connect"))?;
+        stream.set_nodelay(true).ok();
+        stream
+            .set_read_timeout(Some(REPLY_TIMEOUT))
+            .map_err(err("timeout"))?;
+        let (ws, _) = tungstenite::client(format!("ws://127.0.0.1:{port}/"), stream)
+            .map_err(err("handshake"))?;
+        ws.get_ref().set_read_timeout(Some(POLL)).map_err(err("timeout"))?;
+        Ok(Client { port, ws, pending: VecDeque::new(), last_sent: Instant::now() })
+    }
+
+    fn send(&mut self, line: &str) -> Result<()> {
+        self.last_sent = Instant::now();
+        self.ws.send(Message::text(line)).map_err(err("send"))
+    }
+
+    /// Keep the connection open while nothing else is being sent. The reply arrives later as
+    /// an ordinary message and is ignored.
+    pub fn keep_alive(&mut self) -> Result<()> {
+        if self.last_sent.elapsed() >= KEEP_ALIVE {
+            self.send("get /effect/name")?;
+        }
+        Ok(())
+    }
+
+    /// Read one message, or None after the poll interval. Err if the connection died.
+    fn read_one(&mut self) -> Result<Option<Value>> {
+        match self.ws.read() {
+            Ok(Message::Text(t)) => Ok(serde_json::from_str(&t).ok()),
+            Ok(_) => Ok(None),
+            Err(tungstenite::Error::Io(e))
+                if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(Error(format!("read: {e}"))),
+        }
+    }
+
+    /// Send "get <path>" for every path at once, then collect the replies.
+    /// Returns one entry per path: the reply's "data", or an error.
+    pub fn get_many(&mut self, paths: &[String]) -> Result<Vec<Result<Value>>> {
+        for p in paths {
+            self.send(&format!("get {p}"))?;
+        }
+        self.wait_replies(paths)
+    }
+
+    /// "post <path> <data>" (run a command) and wait for its reply.
+    pub fn post(&mut self, path: &str, data: &Value) -> Result<Value> {
+        self.send(&format!("post {path} {}", encode(data)))?;
+        self.wait_replies(&[path.to_string()])?.pop().unwrap()
+    }
+
+    /// Collect one reply per path (replies carry the request's path).
+    fn wait_replies(&mut self, paths: &[String]) -> Result<Vec<Result<Value>>> {
+        let mut out: Vec<Option<Result<Value>>> = (0..paths.len()).map(|_| None).collect();
+        let mut remaining = paths.len();
+        let mut deadline = Instant::now() + REPLY_TIMEOUT;
+        while remaining > 0 && Instant::now() < deadline {
+            let Some(msg) = self.read_one()? else { continue };
+            let path = msg.get("path").and_then(Value::as_str).unwrap_or("");
+            let index = paths
+                .iter()
+                .enumerate()
+                .position(|(i, p)| p == path && out[i].is_none());
+            match index {
+                Some(i) => {
+                    out[i] = Some(match msg.get("error") {
+                        Some(e) => Err(Error(e.to_string())),
+                        None => Ok(msg.get("data").cloned().unwrap_or(Value::Null)),
+                    });
+                    remaining -= 1;
+                    deadline = Instant::now() + REPLY_TIMEOUT;
+                }
+                None => self.pending.push_back(msg),
+            }
+        }
+        Ok(out
+            .into_iter()
+            .map(|r| r.unwrap_or_else(|| Err(Error("no reply".into()))))
+            .collect())
+    }
+
+    pub fn get(&mut self, path: &str) -> Result<Value> {
+        self.get_many(&[path.to_string()])?.pop().unwrap()
+    }
+
+    /// "set <path> <data>". Does not wait; read the result back with get to verify.
+    pub fn set(&mut self, path: &str, data: &Value) -> Result<()> {
+        self.send(&format!("set {path} {}", encode(data)))
+    }
+
+    /// Return pushed messages that arrived so far, without blocking (called from REAPER's
+    /// timer ~30 times a second, so it must never wait).
+    pub fn drain(&mut self) -> Result<Vec<Value>> {
+        let mut out: Vec<Value> = self.pending.drain(..).collect();
+        self.ws.get_ref().set_nonblocking(true).map_err(err("nonblocking"))?;
+        let result = (|| {
+            while let Some(m) = self.read_one()? {
+                out.push(m);
+            }
+            Ok(())
+        })();
+        self.ws.get_ref().set_nonblocking(false).map_err(err("blocking"))?;
+        result.map(|_| out)
+    }
+
+    /// Forget queued pushed messages that match.
+    pub fn discard_pending(&mut self, matches: impl Fn(&Value) -> bool) {
+        self.pending.retain(|m| !matches(m));
+    }
+
+    /// Ask to be told when these properties change. Pushes arrive as
+    /// {"path": "<path>/value", "data": ...}; nothing is pushed without subscribing
+    /// (tested with two connections on the 176, 2026-12-08).
+    pub fn subscribe_all(&mut self, paths: &[String]) -> Result<()> {
+        for p in paths {
+            self.send(&format!("subscribe {p}"))?;
+        }
+        Ok(())
+    }
+}
+
+/// Encode data the way the GUI does: strings quoted, everything else as JSON.
+pub fn encode(v: &Value) -> String {
+    match v {
+        Value::String(s) => format!("\"{s}\""),
+        other => other.to_string(),
+    }
+}
+
+/// What "/effect" says about the plug-in behind a port.
+#[derive(Clone, Debug)]
+pub struct EffectInfo {
+    pub plugin_id: String,
+    pub name: String,
+    pub preset_name: String,
+    pub preset_uid: String,
+}
+
+pub fn effect_info(client: &mut Client) -> Result<EffectInfo> {
+    let data = client.get("/effect")?;
+    let prop = |k: &str| {
+        data.pointer(&format!("/properties/{k}/value"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let info = EffectInfo {
+        plugin_id: prop("plugin_id"),
+        name: prop("name"),
+        preset_name: prop("preset_name"),
+        preset_uid: prop("preset_uid"),
+    };
+    if info.plugin_id.is_empty() {
+        return Err(Error("not a UA plug-in server".into()));
+    }
+    Ok(info)
+}
+
+/// One control, from "/effect/controls/<id>" (see captures/ws-002-summary.txt, ws-007.txt).
+#[derive(Clone, Debug)]
+pub struct Control {
+    pub id: String,
+    pub name: String,
+    pub string_value: String,
+    pub normalized: f64,
+    pub real_value: Value,
+    /// Choices for stepped controls ("2:1", "4:1"...), with their real values.
+    pub string_values: Vec<String>,
+    pub real_values: Vec<Value>,
+    #[allow(dead_code)] // not used yet; kept for stepped controls without named steps
+    pub discrete: bool,
+    pub automatable: bool,
+    pub visibility: String,
+}
+
+impl Control {
+    pub fn path(&self, prop: &str) -> String {
+        format!("/effect/controls/{}/{prop}", self.id)
+    }
+
+    pub fn is_choice(&self) -> bool {
+        !self.string_values.is_empty() && self.string_values.len() == self.real_values.len()
+    }
+
+    /// Index of the current value in the choice list.
+    pub fn choice_index(&self) -> Option<usize> {
+        self.real_values
+            .iter()
+            .position(|v| values_equal(v, &self.real_value))
+            .or_else(|| self.string_values.iter().position(|s| *s == self.string_value))
+    }
+
+    pub(crate) fn from_node(id: &str, data: &Value) -> Option<Control> {
+        let p = |k: &str| data.pointer(&format!("/properties/{k}/value"));
+        if p("type")?.as_str()? != "effect_control" {
+            return None;
+        }
+        let strings = |k: &str| -> Vec<Value> {
+            p(k).and_then(Value::as_array).cloned().unwrap_or_default()
+        };
+        Some(Control {
+            id: id.to_string(),
+            name: p("name").and_then(Value::as_str).unwrap_or(id).trim().to_string(),
+            string_value: p("string_value").and_then(Value::as_str).unwrap_or("").to_string(),
+            normalized: p("normalized_value").and_then(Value::as_f64).unwrap_or(0.0),
+            real_value: p("real_value").cloned().unwrap_or(Value::Null),
+            string_values: strings("string_values")
+                .iter()
+                .map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))
+                .collect(),
+            real_values: strings("real_values"),
+            discrete: p("discrete").and_then(Value::as_bool).unwrap_or(false),
+            automatable: p("automatable").and_then(Value::as_bool).unwrap_or(false),
+            visibility: p("visibility").and_then(Value::as_str).unwrap_or("").to_string(),
+        })
+    }
+}
+
+pub fn values_equal(a: &Value, b: &Value) -> bool {
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => (x - y).abs() < 1e-9,
+        _ => a == b,
+    }
+}
+
+/// Load every control of the plug-in, in the server's order.
+pub fn load_controls(client: &mut Client) -> Result<Vec<Control>> {
+    let folder = client.get("/effect/controls")?;
+    let ids: Vec<String> = folder
+        .get("children")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.get("path").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let paths: Vec<String> = ids.iter().map(|id| format!("/effect/controls/{id}")).collect();
+    let mut controls = Vec::new();
+    // Pipeline in batches so a big plug-in (Paradise has 643 controls) loads quickly.
+    for (chunk_ids, chunk_paths) in ids.chunks(100).zip(paths.chunks(100)) {
+        for (id, reply) in chunk_ids.iter().zip(client.get_many(chunk_paths)?) {
+            if let Ok(data) = reply {
+                if let Some(c) = Control::from_node(id, &data) {
+                    controls.push(c);
+                }
+            }
+        }
+    }
+    Ok(controls)
+}
+
+/// Re-read one control's value after a change; returns (string_value, normalized, real_value).
+pub fn read_back(client: &mut Client, c: &Control) -> Result<(String, f64, Value)> {
+    let r = client.get_many(&[
+        c.path("string_value"),
+        c.path("normalized_value"),
+        c.path("real_value"),
+    ])?;
+    let mut it = r.into_iter().map(|x| x.map(|d| d.get("value").cloned().unwrap_or(d)));
+    let s = it.next().unwrap()?;
+    let n = it.next().unwrap()?;
+    let rv = it.next().unwrap()?;
+    Ok((
+        s.as_str().unwrap_or("").to_string(),
+        n.as_f64().unwrap_or(c.normalized),
+        rv,
+    ))
+}
+
+/// A preset, from "/presets/plugins/<plugin_id>/presets/<uid>" (captures/ws-003).
+#[derive(Clone, Debug)]
+pub struct Preset {
+    pub uid: String,
+    pub name: String,
+    pub description: String,
+    pub user: bool,
+}
+
+pub fn presets_path(plugin_id: &str) -> String {
+    format!("/presets/plugins/{plugin_id}")
+}
+
+/// Every preset of the plug-in, factory and user, in the server's order.
+pub fn load_presets(client: &mut Client, plugin_id: &str) -> Result<Vec<Preset>> {
+    let base = format!("{}/presets", presets_path(plugin_id));
+    let folder = client.get(&base)?;
+    let uids: Vec<String> = folder
+        .get("children")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.get("path").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for chunk in uids.chunks(100) {
+        let paths: Vec<String> = chunk.iter().map(|u| format!("{base}/{u}")).collect();
+        for (uid, reply) in chunk.iter().zip(client.get_many(&paths)?) {
+            let Ok(data) = reply else { continue };
+            let p = |k: &str| data.pointer(&format!("/properties/{k}/value")).cloned();
+            out.push(Preset {
+                uid: uid.clone(),
+                name: p("preset_name").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_else(|| uid.clone()),
+                description: p("description").and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(),
+                user: p("is_user").and_then(|v| v.as_bool()).unwrap_or(false),
+            });
+        }
+    }
+    Ok(out)
+}
