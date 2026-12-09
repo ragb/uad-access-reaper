@@ -1,6 +1,6 @@
 # UAD Access for REAPER: user guide
 
-UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog, Ravel Grand Piano, PolyMAX Synth, Topline Vocal Suite and Topline Vocal Tune; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
+UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog, Ravel Grand Piano, PolyMAX Synth, Opal Morphing Synth, Topline Vocal Suite and Topline Vocal Tune; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
 
 **This is an alpha version (0.0.3-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
 
@@ -24,6 +24,7 @@ This version gives you a controls window shaped like each supported plug-in:
 - **Topline Vocal Suite:** the whole vocal chain as modules you can switch on and off, with their styles and types, none of which REAPER can reach for most modules, with presets. See "The Topline Vocal Suite tree".
 - **Ravel Grand Piano:** the piano's settings, most of which REAPER can't reach (dynamics, polyphony, pedal, noises, reverb, tuning). See "Ravel and PolyMAX".
 - **PolyMAX Synth:** the panel grouped as on the instrument, including the arpeggiator, the modulation sources and the effect types, which REAPER can't reach. See "Ravel and PolyMAX".
+- **Opal Morphing Synth:** its modulation matrix and two multi-segment envelopes, none of which REAPER can reach, plus the whole panel. See "The Opal tree".
 - **Topline Vocal Tune:** an accessible editor for its custom scale (which notes are allowed and which are ignored), plus its MIDI settings and Live or Mixing mode, which REAPER can't reach. See "The Topline Vocal Tune tree".
 
 Other Universal Audio plug-ins aren't supported yet, and the actions ignore them. For those, use REAPER's and OSARA's own parameter access. Support for other complex UA plug-ins is planned; simple ones like compressors and EQs are already well covered by REAPER and OSARA.
@@ -32,7 +33,7 @@ Other Universal Audio plug-ins aren't supported yet, and the actions ignore them
 
 - REAPER 7 on Windows.
 - OSARA, which provides the speech.
-- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2, Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog, Ravel Grand Piano, PolyMAX Synth, Topline Vocal Suite or Topline Vocal Tune.
+- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2, Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog, Ravel Grand Piano, PolyMAX Synth, Opal Morphing Synth, Topline Vocal Suite or Topline Vocal Tune.
 
 ## Installing
 
@@ -59,7 +60,7 @@ UAD Access adds three actions to REAPER's Action List. They have no keyboard sho
 
 The title names the plug-in and its track, for example "Paradise Guitar Studio 2, track 1 guitar - UAD Access". Tab and Shift+Tab move between these parts:
 
-- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree", "The Electra 88 tree", "The Waterfall B3 tree", "The Minimoog tree", "The Topline Vocal Suite tree", "The Topline Vocal Tune tree" and "Ravel and PolyMAX" below).
+- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree", "The Electra 88 tree", "The Waterfall B3 tree", "The Minimoog tree", "The Topline Vocal Suite tree", "The Topline Vocal Tune tree", "Ravel and PolyMAX" and "The Opal tree" below).
     - Up and Down arrows move between items. Right arrow opens a branch, Left arrow closes it or goes to its parent, as in any tree.
     - Ctrl+Right arrow and Ctrl+Left arrow change the selected item's value. Add Shift for a bigger step.
     - The new value is spoken after each change.
@@ -283,8 +284,28 @@ These two are flat panels, grouped as on the instrument, with UA's names for the
 
 Ctrl+Shift+C speaks a short summary of each: for Ravel the volume, tone, dynamics, pedal and polyphony; for PolyMAX the oscillators, filter, arpeggiator and effects.
 
+## The Opal tree
+
+REAPER sees only 81 of Opal's 534 controls. Hidden are its modulation matrix, its two multi-segment envelopes, the gate sources and triggers, the oscillator wavetables, the filter routing, the effect types and the voice settings. The branches, as on Opal's panel:
+
+1. **Voice:** polyphony, priority, trigger modes, glide, pitch-bend and vibrato range, tuning.
+2. **Macros:** the four macros and their names, and the mod wheel and its name.
+3. **Oscillator 1**, **Oscillator 2** and **Oscillator 3:** wavetable (Wavenum), shape, coarse and fine tune, keytrack, ensemble, and each one's extra: FM amount, AM amount and sync, or sub-oscillator.
+4. **Mixer:** each oscillator's volume and which filter it goes to, and the noise.
+5. **Filters:** the routing (series or parallel), then **Filter 1** and **Filter 2**, each with mode, slope, cutoff, resonance, envelope, LFO, key and velocity amounts.
+6. **Amp Envelope**, **Filter Envelope** and **Aux Envelope:** attack, decay, sustain, release, velocity and gate source.
+7. **LFO 1** and **LFO 2:** shape, rate, sync, trigger, phase, tilt and randomness.
+8. **Multi-Seg 1** and **Multi-Seg 2:** gate source, sync, speed, loop, end and release, then one item per segment up to End, for example "Segment 2: rate 1/8, level 24.00, curve 50, gate 50%". Inside each segment are its rate, level, curve and gate. When you change End, the list of segments follows.
+9. **Sample and Hold:** trigger, the two sources and their mix.
+10. **Modulation:** the 16 modulation slots. Each reads its routing in one line, for example "Mod 3, LFO 1 to FILTER1 CUTOFF, 25.0", with "via" and its amount when a second source scales it, and "off" or "muted" when it is; unused slots say "empty". Ctrl+Left and Ctrl+Right switch the slot on or off. Inside are its source, destination, amount, via, via amount, offset, mute and order; choose a source and a destination to set up a routing.
+11. **Insert FX:** type and its three parameters.
+12. **Output FX:** the routing, then **Output FX 1** and **Output FX 2**, each with type, amount and three parameters.
+13. **Output:** master volume and pan.
+
+Ctrl+Shift+C speaks a summary: the three oscillators, the filters, how many modulation slots are in use, and the effects.
+
 ## When it can't find the plug-in
 
-- **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88, Waterfall B3, the Minimoog, Ravel, PolyMAX, Topline Vocal Suite or Topline Vocal Tune, or focus its FX window. Other UA plug-ins aren't supported yet.
+- **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88, Waterfall B3, the Minimoog, Ravel, PolyMAX, Opal, Topline Vocal Suite or Topline Vocal Tune, or focus its FX window. Other UA plug-ins aren't supported yet.
 - **"Could not find the control connection":** the plug-in may still be loading. Wait a moment and try again.
 - **Two copies of the same plug-in with identical settings:** UAD Access can't yet tell which is which. Change any control on the one you want, then try again.

@@ -168,7 +168,7 @@ pub fn plugin_id_from_ident(ident: &str) -> Option<String> {
     stem.starts_with("uaudio_").then(|| stem.to_string())
 }
 
-/// A supported UA plug-in (Paradise Guitar Studio 1 or 2, Electra 88, Waterfall B3, Minimoog, Ravel, PolyMAX, Topline Vocal Suite, Topline Vocal Tune) from "fx_ident"; others are not ours.
+/// A supported UA plug-in (Paradise Guitar Studio 1 or 2, Electra 88, Waterfall B3, Minimoog, Ravel, PolyMAX, Opal, Topline Vocal Suite, Topline Vocal Tune) from "fx_ident"; others are not ours.
 fn supported_id(ident: &str) -> Option<String> {
     plugin_id_from_ident(ident).filter(|id| crate::profile::is_supported(id))
 }
@@ -221,13 +221,13 @@ pub fn find_target() -> Result<TargetFx, String> {
         }
         let track = r.GetSelectedTrack(std::ptr::null_mut(), 0);
         if track.is_null() {
-            return Err("No track selected, and no supported UA plug-in window in focus. Supported: Paradise Guitar Studio, Electra 88, Waterfall B3, Minimoog, Ravel, PolyMAX, Topline Vocal Suite and Topline Vocal Tune.".into());
+            return Err("No track selected, and no supported UA plug-in window in focus. Supported: Paradise Guitar Studio, Electra 88, Waterfall B3, Minimoog, Ravel, PolyMAX, Opal, Topline Vocal Suite and Topline Vocal Tune.".into());
         }
         // The track's FX, then its input FX (where an amp sim often sits while recording).
         let fx = (0..r.TrackFX_GetCount(track)).chain((0..r.TrackFX_GetRecCount(track)).map(|i| i | INPUT_FX));
         let mut found: Vec<TargetFx> = fx.filter_map(|i| describe_fx(track, i)).collect();
         match found.len() {
-            0 => Err("No supported UA plug-in on the selected track. Supported: Paradise Guitar Studio, Electra 88, Waterfall B3, Minimoog, Ravel, PolyMAX, Topline Vocal Suite and Topline Vocal Tune.".into()),
+            0 => Err("No supported UA plug-in on the selected track. Supported: Paradise Guitar Studio, Electra 88, Waterfall B3, Minimoog, Ravel, PolyMAX, Opal, Topline Vocal Suite and Topline Vocal Tune.".into()),
             1 => Ok(found.remove(0)),
             // Several: let the user choose, as OSARA's FX parameters dialog does.
             _ => choose_fx(found),
