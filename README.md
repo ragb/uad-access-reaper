@@ -20,6 +20,10 @@ Simpler UA plug-ins (compressors, EQs, preamps, single amps) aren't planned: REA
 
 **This is an independent project. It is not affiliated with, endorsed by or supported by Universal Audio.** Universal Audio, UAD and Paradise Guitar Studio are trademarks of their owners.
 
+UAD Access relies on how UA's plug-ins work inside (the local control server their own interface uses), which UA doesn't document or support for other software. Any update to UA's plug-ins may break it, without warning.
+
+A note to Universal Audio: if you consider this an unauthorized use of your plug-ins, please be my guest and make it unnecessary: make your plug-in interfaces accessible to screen readers. I built this in a few hours with AI assistance. A well-funded company can do it too.
+
 The user guide is online at <https://ragb.github.io/uad-access-reaper/>. Its source is [docs/en/readme.md](docs/en/readme.md); CI publishes it as HTML on every push to `main`, and the installer's last page offers to open it. The installer doesn't include a copy, as with OSARA.
 
 ## How it works
