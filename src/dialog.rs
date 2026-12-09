@@ -634,6 +634,7 @@ impl Dialog {
                 || r.slot.is_some_and(|s| s.power == Some(control))
                 || r.summary.contains(&control)
                 || (note_mask && r.notes.is_some())
+                || r.special.is_some_and(|s| profile::special_depends_on(s, id))
             {
                 let mut text = wide(&profile::row_text(&self.controls, r));
                 let item = TVITEMEXW {

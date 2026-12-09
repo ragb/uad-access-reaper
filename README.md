@@ -12,13 +12,13 @@ Supported now:
 - **Minimoog**: the front panel grouped as on the instrument, including the 14 controls REAPER can't reach, among them OSC Mod, oscillator 3 keyboard control, the modulation sources, the feedback input and velocity.
 - **Topline Vocal Suite**: the vocal chain as modules in processing order, each with its on/off switch, style or type, and controls. From REAPER, 8 of its 11 modules can't be switched on or off and no style or type can be chosen. Its custom scale is editable too (each note allowed, removed or ignored).
 - **Ravel Grand Piano**: the piano's settings REAPER can't reach (11 of its 15 controls): dynamics, polyphony, pedal, noises, reverb and tuning.
+- **Opal Morphing Synth**: 453 of its 534 controls are hidden from REAPER. Its modulation matrix (16 slots, each read in one line: "Mod 3, LFO 1 to FILTER1 CUTOFF, 25.0") and its two multi-segment envelopes (one line per segment), plus the whole panel grouped as on the instrument.
 - **PolyMAX Synth**: the panel grouped as on the instrument, including the 25 controls REAPER can't reach, among them the arpeggiator, the modulation sources and the effect types.
 - **Topline Vocal Tune**: an accessible custom-scale editor (allowed and ignored notes, toggled one by one or typed as note names), plus the MIDI settings and Live or Mixing mode that REAPER can't reach.
 
 The goal is to add other complex UA plug-ins, one at a time, each with an interface shaped like the plug-in. Candidates, from a survey of the installed UA plug-ins:
 
 - **Anthem Synth**: its 16-step sequencer, as a step grid.
-- **Opal Morphing Synth**: its multi-segment envelopes.
 
 Simpler UA plug-ins (compressors, EQs, preamps, single amps) aren't planned: REAPER's and OSARA's own parameter access already covers them well.
 

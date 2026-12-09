@@ -634,6 +634,10 @@ impl Worker {
     fn adjust(&mut self, i: usize, adj: Adjust) -> uapw::Result<String> {
         let c = self.controls[i].clone();
         let before = c.string_value.clone();
+        // A text control has no steps: say how to change it.
+        if c.real_value.is_string() {
+            return Ok(format!("{before}. This is a name: type a new one in Type a value."));
+        }
         if c.is_choice() {
             let n = c.string_values.len() as i32;
             let idx = c.choice_index().unwrap_or(0) as i32;
@@ -680,6 +684,14 @@ impl Worker {
     fn apply_typed(&mut self, i: usize, text: &str) -> uapw::Result<String> {
         let c = self.controls[i].clone();
         let before = c.string_value.clone();
+        // A text control (Opal's macro and mod wheel names): its value is the text itself.
+        if c.real_value.is_string() {
+            if text.is_empty() {
+                return Ok("Type the name first.".into());
+            }
+            self.set(i, "real_value", &Value::from(text))?;
+            return Ok(self.outcome(i, &before));
+        }
         if c.is_choice() {
             let lower = text.to_lowercase();
             let idx = c

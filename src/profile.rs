@@ -36,6 +36,8 @@ pub const VOCAL_TUNE: &str = "uaudio_topline_vocal_tune";
 pub const RAVEL: &str = "uaudio_ravel";
 /// PolyMAX Synth (captures/ws-051.json).
 pub const POLYMAX: &str = "uaudio_polymax";
+/// Opal Morphing Synth (captures/ws-050.json).
+pub const OPAL: &str = "uaudio_opal";
 
 /// The supported plug-ins, each with its own tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,6 +50,7 @@ pub enum Plugin {
     VocalTune,
     Ravel,
     PolyMax,
+    Opal,
 }
 
 impl Plugin {
@@ -61,6 +64,7 @@ impl Plugin {
             VOCAL_TUNE => Some(Plugin::VocalTune),
             RAVEL => Some(Plugin::Ravel),
             POLYMAX => Some(Plugin::PolyMax),
+            OPAL => Some(Plugin::Opal),
             _ => None,
         }
     }
@@ -139,6 +143,17 @@ pub struct Row {
     /// Topline Vocal Tune's custom scale: a note list (None) or one of its notes (Some(pitch
     /// class, 0 = C)). These rows have no control; their state is in the note bitmasks.
     pub notes: Option<(NoteSet, Option<u8>)>,
+    /// A row that reads several controls into one line (Opal's modulation slots and
+    /// envelope segments).
+    pub special: Option<Special>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Special {
+    /// Opal modulation slot n (1-16): "Mod 3, LFO 1 to FILTER1 CUTOFF, 25.0".
+    ModSlot(u8),
+    /// Opal multi-segment envelope e (1-2), segment s: "Segment 2: 1/8, level 12.00, ...".
+    Segment(u8, u8),
 }
 
 /// Topline Vocal Tune keeps its custom scale in two sets of bitmask controls, one per MIDI
@@ -176,13 +191,16 @@ impl NoteSet {
 
 impl Row {
     fn plain(control: usize, depth: u8) -> Row {
-        Row { control: Some(control), label: None, slot: None, depth, summary: Vec::new(), notes: None }
+        Row { control: Some(control), label: None, slot: None, depth, summary: Vec::new(), notes: None, special: None }
     }
     fn heading(name: &str, control: Option<usize>) -> Row {
-        Row { control, label: Some(name.to_string()), slot: None, depth: 0, summary: Vec::new(), notes: None }
+        Row { control, label: Some(name.to_string()), slot: None, depth: 0, summary: Vec::new(), notes: None, special: None }
     }
     /// Identifies the item across rebuilds (to keep the selection and what is expanded).
     pub fn key(&self, controls: &[Control]) -> String {
+        if let Some(Special::Segment(e, s)) = self.special {
+            return format!("segment:{e}:{s}");
+        }
         match (self.control, &self.label, self.notes) {
             (_, _, Some((set, Some(pc)))) => format!("note:{set:?}:{pc}"),
             (Some(c), _, _) => controls[c].id.clone(),
@@ -215,6 +233,7 @@ pub fn rows(plugin: Plugin, controls: &[Control], filter: &str) -> Vec<Row> {
         Plugin::VocalTune => vocal_tune_rows(controls),
         Plugin::Ravel => ravel_rows(controls),
         Plugin::PolyMax => polymax_rows(controls),
+        Plugin::Opal => opal_rows(controls),
     }
 }
 
@@ -230,6 +249,7 @@ pub fn is_structural(plugin: Plugin, id: &str) -> bool {
         Plugin::VocalSuite => id == "eq_dyn_swap",
         Plugin::VocalTune => false,
         Plugin::Ravel | Plugin::PolyMax => false,
+        Plugin::Opal => id == "multiseg1_end" || id == "multiseg2_end",
     }
 }
 
@@ -244,6 +264,7 @@ pub fn chain_summary(plugin: Plugin, controls: &[Control]) -> String {
         Plugin::VocalTune => vocal_tune_summary(controls),
         Plugin::Ravel => ravel_summary(controls),
         Plugin::PolyMax => polymax_summary(controls),
+        Plugin::Opal => opal_summary(controls),
     }
 }
 
@@ -392,7 +413,7 @@ fn section_rows(rows: &mut Vec<Row>, controls: &[Control], ix: &HashMap<&str, us
     for n in 1..=s.slots() {
         let Some(&slot) = ix.get(format!("{}_{n}", s.id()).as_str()) else { continue };
         let power = ix.get(format!("{}_{n}_power", s.id()).as_str()).copied();
-        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1, summary: Vec::new(), notes: None });
+        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1, summary: Vec::new(), notes: None, special: None });
         let effect = &controls[slot].string_value;
         if effect == "None" || effect.is_empty() {
             continue;
@@ -402,7 +423,7 @@ fn section_rows(rows: &mut Vec<Row>, controls: &[Control], ix: &HashMap<&str, us
         for (i, c) in controls.iter().enumerate() {
             if c.name.starts_with(&prefix) {
                 let label = c.name.strip_prefix(&strip).unwrap_or(&c.name).to_string();
-                rows.push(Row { control: Some(i), label: Some(label), slot: None, depth: 2, summary: Vec::new(), notes: None });
+                rows.push(Row { control: Some(i), label: Some(label), slot: None, depth: 2, summary: Vec::new(), notes: None, special: None });
             }
         }
     }
@@ -419,6 +440,11 @@ fn is_off(c: &Control) -> bool {
 /// What an item says: "Input Trim, 0.0 dB", "Slot 3, Gold Overdrive, off", "Amp, Beast '83",
 /// or just "Input".
 pub fn row_text(controls: &[Control], row: &Row) -> String {
+    match row.special {
+        Some(Special::ModSlot(n)) => return opal_mod_text(controls, n),
+        Some(Special::Segment(e, s)) => return opal_segment_text(controls, e, s),
+        None => {}
+    }
     match row.notes {
         Some((set, Some(pc))) => {
             let state = match note_state(controls, set, pc) {
@@ -727,7 +753,7 @@ fn electra_rows(controls: &[Control]) -> Vec<Row> {
                 && !electra_unused_time(controls, &ix, &c.id)
             {
                 let label = c.name.strip_prefix(strip).map(str::to_string);
-                rows.push(Row { control: Some(i), label, slot: None, depth, summary: Vec::new(), notes: None });
+                rows.push(Row { control: Some(i), label, slot: None, depth, summary: Vec::new(), notes: None, special: None });
             }
         }
     };
@@ -759,7 +785,7 @@ fn electra_rows(controls: &[Control]) -> Vec<Row> {
     for n in 1..=s.slots() {
         let Some(slot) = id(&format!("{}_{n}", s.id())) else { continue };
         let power = id(&format!("{}_{n}_power", s.id()));
-        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1, summary: Vec::new(), notes: None });
+        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1, summary: Vec::new(), notes: None, special: None });
         if let Some(prefix) = electra_pedal_prefix(&controls[slot].string_value) {
             with_prefix(&mut rows, prefix, &[], 2, "");
         }
@@ -781,7 +807,7 @@ fn electra_rows(controls: &[Control]) -> Vec<Row> {
     rows.push(Row::heading("Studio", None));
     for (name, prefix) in electra_studio_order(controls, &ix) {
         let power_id = format!("{prefix}power");
-        rows.push(Row { control: id(&power_id), label: Some(name.to_string()), slot: None, depth: 1, summary: Vec::new(), notes: None });
+        rows.push(Row { control: id(&power_id), label: Some(name.to_string()), slot: None, depth: 1, summary: Vec::new(), notes: None, special: None });
         with_prefix(&mut rows, prefix, &[power_id.as_str()], 2, "Studio ");
     }
 
@@ -1235,6 +1261,222 @@ fn polymax_summary(controls: &[Control]) -> String {
         v("mod_fx_enable"),
         v("space_fx_type"),
         v("space_fx_amount")
+    )
+}
+
+// ------------------------------------------------------------------ Opal
+
+/// Opal's modulation matrix: 16 slots, each mod<N>_<field>. None of these are REAPER
+/// parameters (nor the multi-segment envelopes); 453 of Opal's 534 controls are hidden.
+pub const OPAL_MOD_SLOTS: u8 = 16;
+/// The slot's fields, as in its Matrix row (UA's manual: Source, Amount, Offset, Mod Via, its Amount,
+/// Destination); Mute is the slot's own switch (the slot line), Enable and Order are kept inside.
+const OPAL_MOD_FIELDS: [&str; 7] = ["source", "amt", "offset", "via", "via_amt", "dest", "enable"];
+/// Each multi-segment envelope's own settings, then its segments up to End.
+const OPAL_MSEG_SETTINGS: [&str; 6] = ["gate_source", "sync", "speed", "loop", "end", "release"];
+const OPAL_SEG_FIELDS: [&str; 4] = ["rate", "level", "curve", "gate"];
+const OPAL_MAX_SEGMENTS: u8 = 32;
+
+fn opal_val(controls: &[Control], id: &str) -> String {
+    value_of(controls, id)
+}
+
+/// "Mod 3, LFO 1 to FILTER1 CUTOFF, 25.0, via VELOCITY 10.0, muted" or "Mod 3, empty"; "off"
+/// when the slot is switched off.
+fn opal_mod_text(controls: &[Control], n: u8) -> String {
+    let v = |f: &str| opal_val(controls, &format!("mod{n}_{f}"));
+    let (source, dest) = (v("source"), v("dest"));
+    if source == "NONE" && dest == "NONE" {
+        return format!("Mod {n}, empty");
+    }
+    let mut t = format!("Mod {n}, {source} to {dest}, {}", v("amt"));
+    let via = v("via");
+    if via != "NONE" && !via.is_empty() {
+        t.push_str(&format!(", via {via} {}", v("via_amt")));
+    }
+    if v("enable") == "OFF" {
+        t.push_str(", off");
+    }
+    if v("mute") == "ON" {
+        t.push_str(", muted");
+    }
+    t
+}
+
+/// Whether a special row's text depends on this control (so it must be refreshed when the
+/// control changes).
+pub fn special_depends_on(special: Special, id: &str) -> bool {
+    match special {
+        Special::ModSlot(n) => id.strip_prefix(&format!("mod{n}_")).is_some(),
+        Special::Segment(e, s) => id.strip_prefix(&format!("multiseg{e}_s{s}_")).is_some(),
+    }
+}
+
+/// "Segment 2: rate 1/8, level 12.00, curve -50, gate 50%".
+fn opal_segment_text(controls: &[Control], e: u8, s: u8) -> String {
+    let v = |f: &str| opal_val(controls, &format!("multiseg{e}_s{s}_{f}"));
+    // UA's manual calls the curve the segment's shape, and the gate its gate out.
+    format!("Segment {s}: rate {}, level {}, shape {}, gate {}", v("rate"), v("level"), v("curve"), v("gate"))
+}
+
+/// How many segments a multi-segment envelope uses (its End), 1 to 32.
+fn opal_segments_used(controls: &[Control], e: u8) -> u8 {
+    opal_val(controls, &format!("multiseg{e}_end"))
+        .trim()
+        .parse::<f64>()
+        .map(|n| (n.round() as i64).clamp(1, OPAL_MAX_SEGMENTS as i64) as u8)
+        .unwrap_or(OPAL_MAX_SEGMENTS)
+}
+
+/// Opal as a tree, following its panel:
+///   Voice, Macros, Oscillator 1-3, Mixer, Filters (Filter 1, Filter 2), Amp/Filter/Aux
+///   Envelope, LFO 1-2, Multi-Seg 1-2 (settings, then Segment 1..End, each holding its rate,
+///   level, curve and gate), Sample and Hold, Modulation (Mod 1-16: each slot one line, its
+///   on/off on Ctrl+Left/Right, its fields inside), Insert FX, Output FX, Output.
+fn opal_rows(controls: &[Control]) -> Vec<Row> {
+    let ix = index(controls);
+    let id = |name: &str| ix.get(name).copied();
+    let mut rows = Vec::new();
+    let add = |rows: &mut Vec<Row>, ids: &[&str], depth: u8| {
+        for name in ids {
+            if let Some(&i) = ix.get(name) {
+                rows.push(Row::plain(i, depth));
+            }
+        }
+    };
+    let sub = |name: &str, control: Option<usize>| Row { depth: 1, ..Row::heading(name, control) };
+
+    rows.push(Row::heading("Voice", None));
+    add(
+        &mut rows,
+        &[
+            "polyphony",
+            "priority",
+            "note_trigger_mode",
+            "glide_rate",
+            "glide_mode",
+            "glide_trigger_mode",
+            "pitch_bend_range",
+            "vibrato_range",
+            "tuning",
+            "ua_standard_master_tuning_offset",
+        ],
+        1,
+    );
+
+    rows.push(Row::heading("Macros", None));
+    for n in 1..=4 {
+        add(&mut rows, &[&format!("macro{n}"), &format!("macro_name{n}")], 1);
+    }
+    add(&mut rows, &["mod_wheel", "mod_wheel_name"], 1);
+
+    for n in 1..=3 {
+        let p = format!("osc{n}_");
+        rows.push(Row::heading(&format!("Oscillator {n}"), None));
+        let own: Vec<String> = [
+            "wavenum", "shape", "coarse_tune", "fine_tune", "keytrack", "ensemble", "fm_amount", "am_amount", "sync", "sub_level",
+            "sub_octave",
+        ]
+        .iter()
+        .map(|f| format!("{p}{f}"))
+        .collect();
+        add(&mut rows, &own.iter().map(String::as_str).collect::<Vec<_>>(), 1);
+    }
+
+    rows.push(Row::heading("Mixer", None));
+    for n in 1..=3 {
+        add(&mut rows, &[&format!("osc{n}_volume"), &format!("osc{n}_filter")], 1);
+    }
+    add(&mut rows, &["noise_volume", "noise_color", "noise_filter"], 1);
+
+    rows.push(Row::heading("Filters", None));
+    add(&mut rows, &["filter_routing"], 1);
+    for n in 1..=2 {
+        rows.push(sub(&format!("Filter {n}"), None));
+        let ids: Vec<String> = ["mode", "slope", "cutoff_freq", "resonance", "env_amt", "lfo2_amt", "key_follow", "vel_amt"]
+            .iter()
+            .map(|f| format!("filter{n}_{f}"))
+            .collect();
+        add(&mut rows, &ids.iter().map(String::as_str).collect::<Vec<_>>(), 2);
+    }
+
+    for (name, p) in [("Amp Envelope", "amp_env_"), ("Filter Envelope", "filter_env_"), ("Aux Envelope", "aux_env_")] {
+        rows.push(Row::heading(name, None));
+        let ids: Vec<String> =
+            ["attack", "decay", "sustain", "release", "velocity", "gate_source"].iter().map(|f| format!("{p}{f}")).collect();
+        add(&mut rows, &ids.iter().map(String::as_str).collect::<Vec<_>>(), 1);
+    }
+
+    for n in 1..=2 {
+        rows.push(Row::heading(&format!("LFO {n}"), None));
+        let ids: Vec<String> =
+            ["shape", "rate", "sync", "trigger", "phase", "tilt", "randomness"].iter().map(|f| format!("lfo{n}_{f}")).collect();
+        add(&mut rows, &ids.iter().map(String::as_str).collect::<Vec<_>>(), 1);
+    }
+
+    for e in 1..=2u8 {
+        if id(&format!("multiseg{e}_end")).is_none() {
+            continue;
+        }
+        rows.push(Row::heading(&format!("Multi-Seg {e}"), None));
+        let settings: Vec<String> = OPAL_MSEG_SETTINGS.iter().map(|f| format!("multiseg{e}_{f}")).collect();
+        add(&mut rows, &settings.iter().map(String::as_str).collect::<Vec<_>>(), 1);
+        for s in 1..=opal_segments_used(controls, e) {
+            rows.push(Row { special: Some(Special::Segment(e, s)), ..sub(&format!("Segment {s}"), None) });
+            let ids: Vec<String> = OPAL_SEG_FIELDS.iter().map(|f| format!("multiseg{e}_s{s}_{f}")).collect();
+            add(&mut rows, &ids.iter().map(String::as_str).collect::<Vec<_>>(), 2);
+        }
+    }
+
+    rows.push(Row::heading("Sample and Hold", None));
+    add(&mut rows, &["s_and_h_trigger", "s_and_h_source1", "s_and_h_source2", "s_and_h_source_mix"], 1);
+
+    rows.push(Row::heading("Modulation", None));
+    for n in 1..=OPAL_MOD_SLOTS {
+        // The slot line switches Mute, as the Matrix row's Mute button does (manual).
+        let Some(mute) = id(&format!("mod{n}_mute")) else { continue };
+        rows.push(Row { special: Some(Special::ModSlot(n)), ..sub(&format!("Mod {n}"), Some(mute)) });
+        let ids: Vec<String> = OPAL_MOD_FIELDS.iter().map(|f| format!("mod{n}_{f}")).collect();
+        add(&mut rows, &ids.iter().map(String::as_str).collect::<Vec<_>>(), 2);
+        add(&mut rows, &[&format!("mod{n}_order")], 2);
+    }
+
+    rows.push(Row::heading("Insert FX", None));
+    add(&mut rows, &["insert_fx_type", "insert_fx_param1", "insert_fx_param2", "insert_fx_param3"], 1);
+
+    rows.push(Row::heading("Output FX", None));
+    add(&mut rows, &["output_fx_routing"], 1);
+    for n in 1..=2 {
+        rows.push(sub(&format!("Output FX {n}"), None));
+        let ids: Vec<String> =
+            ["type", "amount", "param1", "param2", "param3"].iter().map(|f| format!("output_fx{n}_{f}")).collect();
+        add(&mut rows, &ids.iter().map(String::as_str).collect::<Vec<_>>(), 2);
+    }
+
+    rows.push(Row::heading("Output", None));
+    add(&mut rows, &["master_volume", "pan"], 1);
+    rows
+}
+
+/// E.g. "Oscillators: 1 Analog SAWTOOTH, 2 ..., 3 .... Filters SERIES: 1 LP 40.0 k, 2 LP 40.0 k.
+/// 2 modulation slots in use. Insert FX BYPASS. Output FX DELAY M BPM, ALIENVERB."
+fn opal_summary(controls: &[Control]) -> String {
+    let v = |id: &str| opal_val(controls, id);
+    let oscs: Vec<String> =
+        (1..=3).map(|n| format!("{n} {} {}", v(&format!("osc{n}_wavenum")), v(&format!("osc{n}_shape")))).collect();
+    let filters: Vec<String> =
+        (1..=2).map(|n| format!("{n} {} {}", v(&format!("filter{n}_mode")), v(&format!("filter{n}_cutoff_freq")))).collect();
+    let used = (1..=OPAL_MOD_SLOTS)
+        .filter(|n| v(&format!("mod{n}_source")) != "NONE" || v(&format!("mod{n}_dest")) != "NONE")
+        .count();
+    format!(
+        "Oscillators: {}. Filters {}: {}. {used} modulation slots in use. Insert FX {}. Output FX {}, {}.",
+        oscs.join(", "),
+        v("filter_routing"),
+        filters.join(", "),
+        v("insert_fx_type"),
+        v("output_fx1_type"),
+        v("output_fx2_type")
     )
 }
 
@@ -1864,5 +2106,36 @@ mod tests {
         assert_eq!(p[0], ("tune_custom", "Custom Scale", &["Off", "On"][..]));
         assert_eq!(p[2], ("tune_c_sharp", "C#", &["Allowed", "Removed", "Ignored"][..]));
         assert!(private_choices(ELECTRA).is_empty());
+    }
+
+    /// Opal (captures/ws-050.json, crawled 2026-12-09).
+    #[test]
+    fn opal_layout() {
+        assert_eq!(Plugin::from_id(OPAL), Some(Plugin::Opal));
+        let Some(controls) = crawl_controls("ws-050.json") else { return };
+        let rows = rows(Plugin::Opal, &controls, "");
+        let text: Vec<String> = rows.iter().map(|r| row_text(&controls, r)).collect();
+        println!("{} rows\n{}", rows.len(), chain_summary(Plugin::Opal, &controls));
+        for (r, t) in rows.iter().zip(&text) {
+            println!("{}{t}", "    ".repeat(r.depth as usize));
+        }
+        // Every control appears once, except the segments past each envelope's End.
+        let shown: Vec<usize> = rows.iter().filter_map(|r| r.control).collect();
+        let unique: std::collections::HashSet<usize> = shown.iter().copied().collect();
+        assert_eq!(unique.len(), shown.len(), "a control appears twice");
+        let ends = [opal_segments_used(&controls, 1), opal_segments_used(&controls, 2)];
+        let past_end = |id: &str| {
+            (1..=2u8).any(|e| {
+                id.strip_prefix(&format!("multiseg{e}_s")).and_then(|r| r.split('_').next()).and_then(|s| s.parse::<u8>().ok())
+                    .is_some_and(|s| s > ends[e as usize - 1])
+            })
+        };
+        let missing: Vec<&str> = (0..controls.len())
+            .filter(|i| !unique.contains(i) && !past_end(&controls[*i].id))
+            .map(|i| controls[i].id.as_str())
+            .collect();
+        assert!(missing.is_empty(), "left out of the tree: {missing:?}");
+        assert!(text.iter().any(|t| t.starts_with("Mod 1, ")));
+        assert!(text.iter().any(|t| t.starts_with("Segment 1: rate ")));
     }
 }
