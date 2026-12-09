@@ -35,8 +35,6 @@ jobs:
           rustup default stable
           rustc --version
       - uses: Swatinem/rust-cache@v2
-      - name: Python packages (user guide)
-        run: python -m pip install -r tools/requirements.txt
       - name: NSIS
         run: |
           if [ ! -f "/c/Program Files (x86)/NSIS/makensis.exe" ]; then

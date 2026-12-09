@@ -3,7 +3,7 @@
 ; Copyright (C) 2026 Rui Batista. License: GNU General Public License version 2.0
 ;
 ; Build with tools\build_installer.py, which passes:
-;   VERSION (e.g. 0.0.1-alpha), VERSION_NUMBER (0.0.1), OUTFILE, GUIDE (readme.html), DLL (path to reaper_uad_access.dll), COPYRIGHT, PUBLISHER
+;   VERSION (e.g. 0.0.1-alpha), VERSION_NUMBER (0.0.1), OUTFILE, DLL (path to reaper_uad_access.dll), COPYRIGHT, PUBLISHER
 
 !include "MUI2.nsh"
 !include "x64.nsh"
@@ -32,9 +32,10 @@ Page custom portablePage portablePageLeave
 !define MUI_PAGE_CUSTOMFUNCTION_PRE directoryPagePre
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "UAD Access is installed. This is an alpha version: please report problems.$\r$\n$\r$\nStart REAPER, then assign keys to the UAD Access actions in the Action List.$\r$\n$\r$\nThe user guide is also in the UAD Access folder of your REAPER resource folder (readme.html)."
-; Ticked by default: open the user guide in the browser when the installer closes.
-!define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\UAD Access\readme.html"
+!define MUI_FINISHPAGE_TEXT "UAD Access is installed. This is an alpha version: please report problems.$\r$\n$\r$\nStart REAPER, then assign keys to the UAD Access actions in the Action List."
+; Ticked by default: open the online user guide in the browser when the installer closes.
+; The guide isn't installed: it lives online, as OSARA's does.
+!define MUI_FINISHPAGE_SHOWREADME "https://ragb.github.io/uad-access-reaper/"
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "&Open the user guide"
 !insertmacro MUI_PAGE_FINISH
 
@@ -108,10 +109,9 @@ Section "UAD Access extension" SecPlugin
 	SetOutPath "$INSTDIR\UserPlugins"
 	File "${DLL}"
 	SetOutPath "$INSTDIR\UAD Access"
-	; The user guide as HTML, made by tools\build_guide.py (build_installer.py passes GUIDE).
-	File "/oname=readme.html" "${GUIDE}"
-	; Earlier versions installed the Markdown file.
+	; Earlier versions installed a copy of the user guide; it is online now.
 	Delete "$INSTDIR\UAD Access\readme.md"
+	Delete "$INSTDIR\UAD Access\readme.html"
 	File "..\COPYING.txt"
 	${Unless} $portable = ${BST_CHECKED}
 		WriteUninstaller "$INSTDIR\UAD Access\uninstall.exe"

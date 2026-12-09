@@ -34,7 +34,7 @@ Other Universal Audio plug-ins aren't supported yet, and the actions ignore them
     - UAD Access installs into REAPER's UserPlugins folder. It doesn't need administrator rights.
 3. Start REAPER.
 
-The installer also puts this guide (readme.html) and the licence in a "UAD Access" folder inside REAPER's resource folder. To update, run the new installer over the old one.
+This guide is online at https://ragb.github.io/uad-access-reaper/, and the installer's last page offers to open it. To update, run the new installer over the old one.
 
 To uninstall a standard installation, use "UAD Access for REAPER" in Windows' Installed apps, with REAPER closed. For a portable installation, delete `reaper_uad_access.dll` from its UserPlugins folder, and the "UAD Access" folder.
 
