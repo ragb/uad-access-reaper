@@ -5,8 +5,8 @@
 --build-id marks a test build: the installer's version becomes <version>+<ID> (CI passes
 the run number and commit, e.g. 0.0.1-alpha+12.abc1234). Release builds leave it out.
 
-Needs NSIS (makensis.exe) on PATH or in its default folder. Writes
-dist\\uad_access_<version>.exe.
+Needs NSIS (makensis.exe) on PATH or in its default folder, and the "markdown" package
+(tools\\requirements.txt) for the user guide. Writes dist\\uad_access_<version>.exe.
 """
 import argparse, json, os, shutil, subprocess, sys
 
@@ -35,6 +35,9 @@ if not makensis:
 dist = os.path.join(root, "dist")
 os.makedirs(dist, exist_ok=True)
 out = os.path.join(dist, "uad_access_%s.exe" % version)
+# The user guide as HTML, for the installer to ship.
+guide = os.path.join(dist, "readme.html")
+subprocess.run([sys.executable, os.path.join(root, "tools", "build_guide.py"), guide], check=True)
 subprocess.run([
     makensis, "/V2",
     "/DVERSION=" + version,
@@ -42,6 +45,7 @@ subprocess.run([
     "/DVERSION_NUMBER=" + version.split("-")[0].split("+")[0],
     "/DOUTFILE=" + out,
     "/DDLL=" + dll,
+    "/DGUIDE=" + guide,
     "/DCOPYRIGHT=Copyright (C) 2026 Rui Batista",
     "/DPUBLISHER=Rui Batista",
     os.path.join(root, "installer", "uad_access.nsi"),

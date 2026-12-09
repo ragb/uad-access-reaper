@@ -5,6 +5,8 @@
 # - A pushed version tag (v0.0.2-alpha, v0.1.0...): the same, then a GitHub release with
 #   the installer attached. Tags with a suffix ("-alpha", "-beta") become pre-releases.
 #   The tag must match the version in Cargo.toml.
+# - Every push to main: publish the user guide as HTML on GitHub Pages
+#   (https://ragb.github.io/uad-access-reaper/), as OSARA publishes its readme.
 name: build
 on:
   push:
@@ -33,6 +35,8 @@ jobs:
           rustup default stable
           rustc --version
       - uses: Swatinem/rust-cache@v2
+      - name: Python packages (user guide)
+        run: python -m pip install -r tools/requirements.txt
       - name: NSIS
         run: |
           if [ ! -f "/c/Program Files (x86)/NSIS/makensis.exe" ]; then
@@ -61,6 +65,27 @@ jobs:
           name: uad-access-installer
           path: dist/uad_access_*.exe
           compression-level: 0
+  guide:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the user guide
+        run: |
+          python -m pip install -r tools/requirements.txt
+          python tools/build_guide.py _site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site/
+      - id: deploy
+        uses: actions/deploy-pages@v4
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
