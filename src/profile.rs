@@ -26,6 +26,8 @@ pub const PARADISE_1: &str = "uaudio_paradise_guitar_studio";
 pub const ELECTRA: &str = "uaudio_electra";
 /// Waterfall B3 Organ (captures/ws-023.json).
 pub const WATERFALL: &str = "uaudio_waterfall_b3";
+/// Minimoog (captures/ws-027.json).
+pub const MINIMOOG: &str = "uaudio_minimoog";
 
 /// The supported plug-ins, each with its own tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,6 +35,7 @@ pub enum Plugin {
     Paradise,
     Electra,
     Waterfall,
+    Minimoog,
 }
 
 impl Plugin {
@@ -41,6 +44,7 @@ impl Plugin {
             PARADISE_1 | PARADISE_2 => Some(Plugin::Paradise),
             ELECTRA => Some(Plugin::Electra),
             WATERFALL => Some(Plugin::Waterfall),
+            MINIMOOG => Some(Plugin::Minimoog),
             _ => None,
         }
     }
@@ -153,6 +157,7 @@ pub fn rows(plugin: Plugin, controls: &[Control], filter: &str) -> Vec<Row> {
         Plugin::Paradise => paradise_rows(controls),
         Plugin::Electra => electra_rows(controls),
         Plugin::Waterfall => waterfall_rows(controls),
+        Plugin::Minimoog => minimoog_rows(controls),
     }
 }
 
@@ -164,6 +169,7 @@ pub fn is_structural(plugin: Plugin, id: &str) -> bool {
             matches!(id, "amp_model" | "tape_echo_sync" | "studio_delay_sync" | "studio_eq_post_comp") || slot_of(id).is_some()
         }
         Plugin::Waterfall => matches!(id, "rotary_enable" | "split_enable"),
+        Plugin::Minimoog => false,
     }
 }
 
@@ -173,6 +179,7 @@ pub fn chain_summary(plugin: Plugin, controls: &[Control]) -> String {
         Plugin::Paradise => paradise_summary(controls),
         Plugin::Electra => electra_summary(controls),
         Plugin::Waterfall => waterfall_summary(controls),
+        Plugin::Minimoog => minimoog_summary(controls),
     }
 }
 
@@ -562,6 +569,123 @@ fn electra_summary(controls: &[Control]) -> String {
     format!("Pedals: {pedals}. Amp: {amp}. Studio: {studio}.")
 }
 
+// ------------------------------------------------------------------ Minimoog
+
+/// Minimoog as a tree, in the order of its front panel. A flat panel (no slots or models);
+/// REAPER exposes 40 of its 54 controls, but not OSC Mod, OSC-3 keyboard control, the
+/// modulation sources, the feedback input, velocity or the playing setup.
+///   Controllers           tune, glide, modulation mix, sources and amount, OSC Mod
+///   Oscillators           Oscillator 1, 2, 3, each holding octave, wave (and tune)
+///   Mixer                 each source with its on/off ("Oscillator 1, ON"), holding its level
+///   Filter                cutoff, emphasis, contour, its envelope, keyboard tracking, modulation
+///   Loudness              the amp envelope and the Decay switch
+///   LFO
+///   Keyboard and Velocity
+///   Output                volume, power
+fn minimoog_rows(controls: &[Control]) -> Vec<Row> {
+    let ix = index(controls);
+    let id = |name: &str| ix.get(name).copied();
+    let mut rows = Vec::new();
+    let add = |rows: &mut Vec<Row>, ids: &[&str], depth: u8| {
+        for name in ids {
+            if let Some(&i) = ix.get(name) {
+                rows.push(Row::plain(i, depth));
+            }
+        }
+    };
+    let sub = |name: &str, control: Option<usize>| Row { depth: 1, ..Row::heading(name, control) };
+
+    rows.push(Row::heading("Controllers", None));
+    add(&mut rows, &["tune", "glide", "glideon", "modmix", "modsrc1", "modsrc2", "modamt", "oscmod"], 1);
+
+    rows.push(Row::heading("Oscillators", None));
+    for (name, ids) in [
+        ("Oscillator 1", &["osc1oct", "osc1type"][..]),
+        ("Oscillator 2", &["osc2oct", "osc2type", "osc2tune"][..]),
+        ("Oscillator 3", &["osc3oct", "osc3type", "osc3tune", "osc3ctrlon"][..]),
+    ] {
+        rows.push(sub(name, None));
+        add(&mut rows, ids, 2);
+    }
+
+    rows.push(Row::heading("Mixer", None));
+    for (name, on, ids) in [
+        ("Oscillator 1", "osc1on", &["osc1mix"][..]),
+        ("Oscillator 2", "osc2on", &["osc2mix"][..]),
+        ("Oscillator 3", "osc3on", &["osc3mix"][..]),
+        ("External", "exton", &["extmix", "extfbonoff"][..]),
+        ("Noise", "noiseon", &["noisemix", "noisepink"][..]),
+    ] {
+        rows.push(sub(name, id(on)));
+        add(&mut rows, ids, 2);
+    }
+
+    rows.push(Row::heading("Filter", None));
+    add(
+        &mut rows,
+        &["filtcutoff", "filtres", "filtcontamt", "fenvattack", "fenvdecay", "fenvsustain", "filtkbd13", "filtkbd23", "filtmod"],
+        1,
+    );
+
+    rows.push(Row::heading("Loudness", None));
+    add(&mut rows, &["aenvattack", "aenvdecay", "aenvsustain", "decayon"], 1);
+
+    rows.push(Row::heading("LFO", None));
+    add(&mut rows, &["lfofreq", "lfoshape", "lfosync"], 1);
+
+    rows.push(Row::heading("Keyboard and Velocity", None));
+    add(
+        &mut rows,
+        &["monopriority", "trigmode", "pbrange", "velcutoff", "velfenv", "velaenv", "ua_standard_master_tuning_offset"],
+        1,
+    );
+
+    rows.push(Row::heading("Output", None));
+    add(&mut rows, &["volume", "power"], 1);
+    rows
+}
+
+/// The patch in one sentence, e.g. "Oscillators: 1 16' Saw, 2 32' Saw, 3 off. Mixer:
+/// Oscillator 1 10, Oscillator 2 10, External 0 feedback. Filter cutoff 5, emphasis 0.9305."
+fn minimoog_summary(controls: &[Control]) -> String {
+    let ix = index(controls);
+    let val = |id: &str| ix.get(id).map(|&i| controls[i].string_value.clone()).unwrap_or_default();
+    let on = |id: &str| val(id) == "ON";
+    let oscs: Vec<String> = (1..=3)
+        .map(|n| {
+            if on(&format!("osc{n}on")) {
+                format!("{n} {} {}", val(&format!("osc{n}oct")), val(&format!("osc{n}type")))
+            } else {
+                format!("{n} off")
+            }
+        })
+        .collect();
+    let mut mix: Vec<String> = Vec::new();
+    for (name, on_id, level) in [
+        ("Oscillator 1", "osc1on", "osc1mix"),
+        ("Oscillator 2", "osc2on", "osc2mix"),
+        ("Oscillator 3", "osc3on", "osc3mix"),
+        ("External", "exton", "extmix"),
+        ("Noise", "noiseon", "noisemix"),
+    ] {
+        if on(on_id) {
+            let mut s = format!("{name} {}", val(level));
+            if name == "External" {
+                s.push(' ');
+                s.push_str(&val("extfbonoff").to_lowercase());
+            }
+            mix.push(s);
+        }
+    }
+    let mix = if mix.is_empty() { "nothing on".to_string() } else { mix.join(", ") };
+    format!(
+        "Oscillators: {}. Mixer: {mix}. Filter cutoff {}, emphasis {}.",
+        oscs.join(", "),
+        val("filtcutoff"),
+        val("filtres")
+    )
+}
+
 // ------------------------------------------------------------------ Waterfall B3
 
 /// The drawbars of each manual, in the order they stand on the organ (16' to 1').
@@ -873,5 +997,34 @@ mod tests {
         assert_eq!(parse_registration("88800000", 9), None); // eight digits
         assert_eq!(parse_registration("888000009", 9), None); // 9 is not a drawbar setting
         assert_eq!(parse_registration("loud", 9), None);
+    }
+
+    /// Minimoog (captures/ws-027.json, crawled 2026-12-09): oscillators 1 and 2 on, 3 off,
+    /// external on in feedback mode.
+    #[test]
+    fn minimoog_layout() {
+        assert_eq!(Plugin::from_id(MINIMOOG), Some(Plugin::Minimoog));
+        let Some(controls) = crawl_controls("ws-027.json") else { return };
+        let rows = rows(Plugin::Minimoog, &controls, "");
+        let text: Vec<String> = rows.iter().map(|r| row_text(&controls, r)).collect();
+        println!("{} rows\n{}", rows.len(), chain_summary(Plugin::Minimoog, &controls));
+        for (r, t) in rows.iter().zip(&text) {
+            println!("{}{t}", "    ".repeat(r.depth as usize));
+        }
+        let tops: Vec<&str> = rows.iter().zip(&text).filter(|(r, _)| r.depth == 0).map(|(_, t)| t.as_str()).collect();
+        assert_eq!(
+            tops,
+            ["Controllers", "Oscillators", "Mixer", "Filter", "Loudness", "LFO", "Keyboard and Velocity", "Output"]
+        );
+        // Every control appears once in the tree.
+        let shown: std::collections::HashSet<usize> = rows.iter().filter_map(|r| r.control).collect();
+        assert_eq!(shown.len(), controls.len(), "controls left out of the tree");
+        assert!(text.iter().any(|t| t == "Oscillator 1, ON"));
+        assert!(text.iter().any(|t| t == "Input Source, FEEDBACK"));
+        assert_eq!(
+            chain_summary(Plugin::Minimoog, &controls),
+            "Oscillators: 1 16' Saw, 2 32' Saw, 3 off. Mixer: Oscillator 1 10, Oscillator 2 10, External 0 feedback. \
+             Filter cutoff 5, emphasis 0.9305."
+        );
     }
 }
