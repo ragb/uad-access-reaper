@@ -2,7 +2,7 @@
 
 UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog, Ravel Grand Piano, PolyMAX Synth, Topline Vocal Suite and Topline Vocal Tune; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
 
-**This is an alpha version (0.0.2-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
+**This is an alpha version (0.0.3-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
 
 UAD Access is an independent project. It is not affiliated with, endorsed by or supported by Universal Audio. It relies on how UA's plug-ins work inside, which UA doesn't document or support, so any update to UA's plug-ins may break it without warning.
 
