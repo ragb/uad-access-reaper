@@ -1,17 +1,26 @@
 """Build the release DLL and the Windows installer (NSIS).
 
-    py tools\\build_installer.py
+    py tools\\build_installer.py [--build-id ID]
+
+--build-id marks a test build: the installer's version becomes <version>+<ID> (CI passes
+the run number and commit, e.g. 0.0.1-alpha+12.abc1234). Release builds leave it out.
 
 Needs NSIS (makensis.exe) on PATH or in its default folder. Writes
 dist\\uad_access_<version>.exe.
 """
-import json, os, shutil, subprocess, sys
+import argparse, json, os, shutil, subprocess, sys
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--build-id", help="mark a test build, e.g. 12.abc1234")
+args = ap.parse_args()
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-subprocess.run(["cargo", "build", "--release"], cwd=root, check=True)
+subprocess.run(["cargo", "build", "--release", "--locked"], cwd=root, check=True)
 meta = json.loads(subprocess.run(["cargo", "metadata", "--format-version", "1", "--no-deps"],
                                  cwd=root, check=True, capture_output=True, text=True).stdout)
 version = meta["packages"][0]["version"]
+if args.build_id:
+    version += "+" + args.build_id
 dll = os.path.join(meta["target_directory"], "release", "reaper_uad_access.dll")
 
 makensis = shutil.which("makensis")
@@ -29,7 +38,8 @@ out = os.path.join(dist, "uad_access_%s.exe" % version)
 subprocess.run([
     makensis, "/V2",
     "/DVERSION=" + version,
-    "/DVERSION_NUMBER=" + version.split("-")[0],
+    # Windows' file version takes numbers only: 0.0.1-alpha+12.abc -> 0.0.1
+    "/DVERSION_NUMBER=" + version.split("-")[0].split("+")[0],
     "/DOUTFILE=" + out,
     "/DDLL=" + dll,
     "/DCOPYRIGHT=Copyright (C) 2026 Rui Batista",
