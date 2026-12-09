@@ -27,6 +27,10 @@ pub fn run() {
     // REAPER's side is read here on the main thread; the network part runs on a worker,
     // because the plug-in servers only answer while the main thread is free.
     let target = host::find_target().map(|t| (t.describe(), t.fx, t.wanted()));
+    // The choice of plug-in was cancelled (several on the track): do nothing.
+    if matches!(&target, Err(e) if e.is_empty()) {
+        return;
+    }
     host::speak("Saving capture...");
     task::spawn(
         move || {

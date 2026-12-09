@@ -42,6 +42,8 @@ enum Request {
     /// Set several choice controls at once (a Waterfall drawbar registration); `label` names
     /// the group in what is said ("Upper").
     SetChoices { ids: Vec<String>, values: Vec<String>, label: String },
+    /// Paradise: put a control in automation slot `n` (1-24), or empty it ("").
+    AssignSlot { n: u8, target: String },
     /// Write Topline Vocal Tune's note bitmasks (control id, value); `note` is the pitch class
     /// that was toggled (say its new state), or None (say the whole list).
     SetNotes { set: crate::profile::NoteSet, masks: Vec<(String, f64)>, note: Option<u8> },
@@ -91,6 +93,10 @@ impl Session {
 
     pub fn set_notes(&self, set: crate::profile::NoteSet, masks: Vec<(String, f64)>, note: Option<u8>) {
         let _ = self.tx.send(Request::SetNotes { set, masks, note });
+    }
+
+    pub fn assign_slot(&self, n: u8, target: String) {
+        let _ = self.tx.send(Request::AssignSlot { n, target });
     }
 
     pub fn set_choices(&self, ids: Vec<String>, values: Vec<String>, label: String) {
@@ -268,6 +274,11 @@ impl Worker {
                 for (id, _) in &masks {
                     self.discard_pushes(id);
                 }
+                return ev;
+            }
+            Request::AssignSlot { n, target } => {
+                let ev = self.assign_slot(n, &target).unwrap_or_else(|e| Event::Failed(e.to_string()));
+                self.discard_pushes(&crate::profile::auto_slot_id(n));
                 return ev;
             }
             Request::SetChoices { ids, values, label } => {
@@ -516,7 +527,7 @@ impl Worker {
     }
 
     /// Write note bitmasks that differ from the current ones, read them back, and say the
-    /// result: "C sharp, allowed", or "Allowed notes: C, D, E, F, G, A, B".
+    /// result: "C#, allowed", or "Allowed notes: C, D, E, F, G, A, B".
     fn set_notes(&mut self, set: crate::profile::NoteSet, masks: &[(String, f64)], note: Option<u8>) -> uapw::Result<Event> {
         let mut changed = Vec::new();
         for (id, value) in masks {
@@ -536,6 +547,33 @@ impl Worker {
         };
         let message = if changed.is_empty() { format!("No change, {message}") } else { message };
         Ok(Event::Moved { controls: changed, message, follow: String::new() })
+    }
+
+    /// Write a slot's target (private data), then read the slot back: it takes the target's
+    /// name (REAPER shows it too) and value. Tested live 2026-12-09 (captures/ws-041, ws-042).
+    fn assign_slot(&mut self, n: u8, target: &str) -> uapw::Result<Event> {
+        use crate::profile::{auto_slot_id, auto_slot_path};
+        self.client.set(&auto_slot_path(n), &Value::from(target))?;
+        let i = self.find(&auto_slot_id(n))?;
+        let name = self
+            .client
+            .get(&self.controls[i].path("name"))?
+            .get("value")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        if !name.is_empty() {
+            self.controls[i].name = name.clone();
+        }
+        self.refresh(i)?;
+        let empty = crate::profile::auto_slot_is_empty(&self.controls[i]);
+        let message = match (target.is_empty(), empty) {
+            (true, true) => format!("Slot {n} cleared"),
+            (false, false) => format!("Slot {n}: {name}"),
+            (true, false) => format!("Slot {n} still holds {name}"),
+            (false, true) => format!("Slot {n} is still empty; the plug-in didn't take that control."),
+        };
+        Ok(Event::Moved { controls: vec![self.controls[i].clone()], message, follow: String::new() })
     }
 
     /// Set each control to the choice named in `values`, read them all back, and say the

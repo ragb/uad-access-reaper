@@ -49,7 +49,7 @@ To uninstall a standard installation, use "UAD Access for REAPER" in Windows' In
 
 UAD Access adds three actions to REAPER's Action List. They have no keyboard shortcut by default, so assign your own: in the Actions window, search for "UAD Access", select the action, and choose "Add" under Shortcuts.
 
-- **UAD Access: Open controls of the supported UA plug-in in focus or on the selected track.** Opens the controls window. It acts on the supported plug-in whose FX window has focus. If none has focus, it acts on the first supported plug-in on the first selected track, looking first in the track's FX and then in its input FX. The window title says "input FX" when it's on one.
+- **UAD Access: Open controls of the supported UA plug-in in focus or on the selected track.** Opens the controls window. It acts on the supported plug-in whose FX window has focus. If none has focus, it looks at the first selected track, in its FX and then its input FX. With one supported plug-in there, it opens that one. With several, a menu lists them, as OSARA's FX parameters command does: arrow to the one you want and press Enter, or Escape to cancel. Input FX are marked "(input FX)" in the menu, and the window title says "input FX" when it's on one. The Presets and diagnostic capture actions choose the same way.
 - **UAD Access: Presets of the supported UA plug-in in focus or on the selected track.** Opens the Presets window, with the controls window behind it.
 - **UAD Access: Save a diagnostic capture of the supported UA plug-in in focus or on the selected track.** Writes a text file describing the plug-in and everything UAD Access sees, and tells you where it saved it. Send that file to the developer when something doesn't work.
 
@@ -70,6 +70,7 @@ The title names the plug-in and its track, for example "Paradise Guitar Studio 2
 - **Type a value:** type a number (for example `-6`, or `-6,5` or `-6.5` with decimals), or the name or start of a choice (for example `4:1`), then press Enter. The result is spoken.
 - **Filter:** type part of a control's name to shorten the list. The filter always searches every control, including the ones the Paradise view leaves out.
 - **Presets...:** opens the Presets window (below). Ctrl+P does the same from anywhere in the controls window.
+- **Automation slots...:** Paradise only. Opens the Automation slots window (see "Automation slots (Paradise)"). Ctrl+M does the same.
 - **Close:** closes the window. Escape also closes it.
 
 Small steps go to the next value the plug-in actually displays, so you never hear the same value twice. At the end of a range you'll hear "No change" with the value.
@@ -91,7 +92,7 @@ Open it with the Presets button or Ctrl+P in the controls window, or straight fr
     - Pressing Enter with the field empty shows all presets again.
 - **Presets:** all presets, or the search results. Your own are marked "(user)". Moving to a preset loads it after a short pause, so you can arrow through and hear each one. UAD Access then says "Loaded" and the preset's name.
 - **Description:** the selected preset's description, as UA wrote it.
-- **Save preset as:** saves the current settings as a new user preset. REAPER asks for the name. UAD Access then checks the preset list and tells you whether it's there.
+- **Save preset as:** saves the current settings as a new user preset. REAPER asks for the name. UAD Access then checks the preset list and tells you whether it's there. Some plug-ins, such as Electra 88 and Waterfall B3, can't save presets from UAD Access yet; UAD Access says so, and you can use the Save button in the plug-in's own window.
 - **Close:** returns to the controls window. Escape does the same.
 
 ## The Paradise tree
@@ -133,6 +134,21 @@ Anywhere in the window:
 - Ctrl+Shift+C: speaks the whole chain: the Pre-FX effects in order, the amp and cab, then the Post-FX effects, with "off" after any effect that's switched off. For example: "Pre-FX: TS Overdrive, Gold Overdrive off. Amp: Dream '65, 1x12 GB25. Post-FX: Studio EQ off, 1176 Compressor."
 
 Every change is read back from the plug-in, and what you hear is the actual result.
+
+### Automation slots (Paradise)
+
+REAPER sees only about 50 of Paradise's controls as parameters. The other 544, every amp knob and every pedal knob, can't be automated directly. Paradise has 24 spare parameters for this, which REAPER lists as "Control 01" to "Control 24": each can carry one of those 544 controls. Once a slot carries a control, REAPER shows the parameter under that control's name, for example "Dream Volume", and you can automate it, MIDI-learn it in REAPER or reach it from OSARA's parameter list.
+
+Open the Automation slots window with the "Automation slots..." button or Ctrl+M in the controls window. It has:
+
+- **Slots:** the 24 slots, for example "Slot 1, Dream Volume, 3.5" or "Slot 2, empty". It opens on the first empty slot. Delete clears the selected slot.
+- **Filter controls:** type part of a name, for example "dream" or "delay", to shorten the list below.
+- **Controls that can go in a slot:** the controls with their current value.
+- **Assign to slot:** puts the selected control in the selected slot. Enter does the same from the lists or the filter. You hear the result, for example "Slot 1: Dream Volume". A control can be in only one slot.
+- **Clear slot:** empties the selected slot.
+- **Close:** Escape does the same.
+
+If you assign slots in UA's window, reopen the controls window to see them here.
 
 ## The Electra 88 tree
 
@@ -225,15 +241,15 @@ REAPER exposes Vocal Tune's main correction controls. It can't reach the custom 
 1. **Correction:** key, scale, speed, sustain, natural mode and amount.
 2. **Shift:** says whether shift is on; Ctrl+Left and Ctrl+Right switch it. Inside are mix, pitch, formant and formant link.
 3. **Custom Scale:** says whether the custom scale is on; Ctrl+Left and Ctrl+Right switch it. Inside are Keyboard Mode and the two note lists:
-    - **Allowed notes:** the notes the correction may move to. The list says its notes, for example "Allowed notes: C, D, E, F, G, A, B", or "all 12" or "none". Inside are the 12 notes, each saying "allowed" or "not allowed".
+    - **Allowed notes:** the notes the correction may move to. The list says its notes, for example "Allowed notes: C, D, E, F, G, A, B", or "all 12" or "none". Inside are the 12 notes, named as UA writes them (C, C#, D, D# and so on), each saying "allowed" or "not allowed".
     - **Ignored notes:** the notes left uncorrected (UA's "Ignore Note" keyboard mode). Each note says "ignored" or "corrected".
 4. **MIDI:** MIDI input (Off, Repitch or Define Scale), latch, pitch wheel depth and octaves.
 5. **Settings:** Live or Mixing mode, key finder, the reference pitch, power and the tuning offset.
 
 Editing the custom scale:
 
-- On a note: Space toggles it, Ctrl+Right puts it in the list, Ctrl+Left takes it out. The change applies to that note in every octave, and you hear the result, for example "F sharp, not allowed".
-- On a list (Allowed notes or Ignored notes): tab to "Type a value", type the notes and press Enter, for example `C D E F G A B`. Sharps and flats can be typed as words or symbols: `C sharp` or `C#`, `D flat` or `Db`. `all` or `none` set every note. Typing replaces the whole list, so to add a single note to the current scale, toggle it in the list instead. You hear the new list.
+- On a note: Space toggles it, Ctrl+Right puts it in the list, Ctrl+Left takes it out. The change applies to that note in every octave, and you hear the result, for example "F#, not allowed".
+- On a list (Allowed notes or Ignored notes): tab to "Type a value", type the notes and press Enter, for example `C D E F G A B`. Sharps and flats can be typed as symbols or words: `C#` or `C sharp`, `Db` or `D flat`. `all` or `none` set every note. Typing replaces the whole list, so to add a single note to the current scale, toggle it in the list instead. You hear the new list.
 - The custom scale only takes effect when Custom Scale is on.
 - If you edited single octaves in UA's window, a note can differ between octaves; it then says "in some octaves", and the list names those notes separately. Changing that note from UAD Access sets it the same in every octave.
 

@@ -325,6 +325,52 @@ fn paradise_rows(controls: &[Control]) -> Vec<Row> {
     rows
 }
 
+// ------------------------------------------------------------------ automation slots
+//
+// Paradise exposes only about 50 of its controls to the host; the other 544 automatable ones
+// (every amp and pedal knob) are "private". Its 24 host parameters "Control 01" to
+// "Control 24" (controls control_01..24) can each carry one of them: the slot's target is
+// the private data "/effect/private_data/control_NN" (data = the control id; "" = empty),
+// as its page's AutomationAssign dialog sets it. The slot then takes the target's name
+// (REAPER shows it too) and value. Tested live 2026-12-09 (captures/ws-041, ws-042).
+
+pub const AUTO_SLOTS: u8 = 24;
+
+pub fn auto_slot_id(n: u8) -> String {
+    format!("control_{n:02}")
+}
+
+/// "control_07" -> 7.
+pub fn auto_slot_of(id: &str) -> Option<u8> {
+    id.strip_prefix("control_").and_then(|n| n.parse().ok()).filter(|n| (1..=AUTO_SLOTS).contains(n))
+}
+
+/// The private-data path holding a slot's target.
+pub fn auto_slot_path(n: u8) -> String {
+    format!("/effect/private_data/{}/data", auto_slot_id(n))
+}
+
+/// Whether a slot is empty: it keeps its own name ("Control 07") until assigned.
+pub fn auto_slot_is_empty(c: &Control) -> bool {
+    c.name.starts_with("Control ")
+}
+
+/// Whether a control can go in a slot (what the plug-in's own dialog offers): automatable but
+/// not already a host parameter.
+pub fn is_assignable(c: &Control) -> bool {
+    c.visibility == "private" && c.automatable && auto_slot_of(&c.id).is_none()
+}
+
+/// The slot already carrying this control (by its name), if any.
+pub fn auto_slot_holding(controls: &[Control], target: &Control) -> Option<u8> {
+    controls.iter().find(|c| auto_slot_of(&c.id).is_some() && c.name == target.name).and_then(|c| auto_slot_of(&c.id))
+}
+
+/// The first empty slot.
+pub fn first_free_auto_slot(controls: &[Control]) -> Option<u8> {
+    (1..=AUTO_SLOTS).find(|&n| controls.iter().any(|c| c.id == auto_slot_id(n) && auto_slot_is_empty(c)))
+}
+
 fn section_rows(rows: &mut Vec<Row>, controls: &[Control], ix: &HashMap<&str, usize>, s: Section) {
     rows.push(Row::heading(s.spoken(), ix.get(format!("{}_power", s.id()).as_str()).copied()));
     if let Some(&i) = ix.get(format!("{}_output", s.id()).as_str()) {
@@ -396,9 +442,9 @@ pub fn row_text(controls: &[Control], row: &Row) -> String {
 
 // ------------------------------------------------------------------ note sets (Vocal Tune)
 
-/// Pitch classes as spoken (UA writes "C#/Db"; "C sharp" reads better).
+/// Pitch classes as Vocal Tune shows them, two characters at most (UA writes "C#/Db").
 pub const NOTE_NAMES: [&str; 12] =
-    ["C", "C sharp", "D", "D sharp", "E", "F", "F sharp", "G", "G sharp", "A", "A sharp", "B"];
+    ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 /// The octaves the plug-in's keyboard shows and edits (MIDI notes 36 to 95): a note's state
 /// is read from these.
@@ -1501,8 +1547,8 @@ mod tests {
         assert_eq!(tops, ["Correction", "Shift, On", "Custom Scale, Off", "MIDI", "Settings"]);
         assert!(text.iter().any(|t| t == "Allowed notes: all 12"));
         assert!(text.iter().any(|t| t == "Ignored notes: none"));
-        assert!(text.iter().any(|t| t == "C sharp, allowed"));
-        assert!(text.iter().any(|t| t == "C sharp, corrected"));
+        assert!(text.iter().any(|t| t == "C#, allowed"));
+        assert!(text.iter().any(|t| t == "C#, corrected"));
         // The bitmasks themselves are not shown.
         assert!(!text.iter().any(|t| t.starts_with("NoteAllowed") || t.starts_with("NoteBypass")));
         // Every other control is in the tree.
@@ -1534,5 +1580,24 @@ mod tests {
         assert_eq!(masks[3], ("note_allowed_03".to_string(), major as f64));
         // The top octave holds only MIDI notes 120-127: 8 bits.
         assert_eq!(masks[10], ("note_allowed_10".to_string(), (major & 0xFF) as f64));
+    }
+
+    /// Paradise's automation slots (captures/ws-002.json: all 24 empty).
+    #[test]
+    fn automation_slots() {
+        assert_eq!(auto_slot_of("control_07"), Some(7));
+        assert_eq!(auto_slot_of("control_25"), None);
+        assert_eq!(auto_slot_path(3), "/effect/private_data/control_03/data");
+        let Some(mut controls) = paradise_controls() else { return };
+        // What the plug-in's own dialog offers: 544 private, automatable controls.
+        assert_eq!(controls.iter().filter(|c| is_assignable(c)).count(), 544);
+        let dream = controls.iter().find(|c| c.id == "dream_volume").unwrap().clone();
+        assert!(is_assignable(&dream));
+        assert!(!is_assignable(controls.iter().find(|c| c.id == "amp_output").unwrap()));
+        assert_eq!(first_free_auto_slot(&controls), Some(1));
+        // Assigned: the slot takes the control's name, as the plug-in does.
+        controls.iter_mut().find(|c| c.id == "control_01").unwrap().name = dream.name.clone();
+        assert_eq!(auto_slot_holding(&controls, &dream), Some(1));
+        assert_eq!(first_free_auto_slot(&controls), Some(2));
     }
 }

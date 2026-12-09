@@ -225,12 +225,37 @@ pub fn find_target() -> Result<TargetFx, String> {
         }
         // The track's FX, then its input FX (where an amp sim often sits while recording).
         let fx = (0..r.TrackFX_GetCount(track)).chain((0..r.TrackFX_GetRecCount(track)).map(|i| i | INPUT_FX));
-        for i in fx {
-            if let Some(t) = describe_fx(track, i) {
-                return Ok(t);
-            }
+        let mut found: Vec<TargetFx> = fx.filter_map(|i| describe_fx(track, i)).collect();
+        match found.len() {
+            0 => Err("No supported UA plug-in on the selected track. Supported: Paradise Guitar Studio, Electra 88, Waterfall B3, Minimoog, Topline Vocal Suite and Topline Vocal Tune.".into()),
+            1 => Ok(found.remove(0)),
+            // Several: let the user choose, as OSARA's FX parameters dialog does.
+            _ => choose_fx(found),
         }
-        Err("No supported UA plug-in on the selected track. Supported: Paradise Guitar Studio, Electra 88, Waterfall B3, Minimoog, Topline Vocal Suite and Topline Vocal Tune.".into())
+    }
+}
+
+/// A popup menu of the supported plug-ins on the track (like OSARA's FX parameters command:
+/// osara/src/paramsUi.cpp, fxParams_begin). Err("") when cancelled, so nothing is said.
+fn choose_fx(mut found: Vec<TargetFx>) -> Result<TargetFx, String> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CreatePopupMenu, DestroyMenu, TrackPopupMenu, MF_STRING, TPM_NONOTIFY, TPM_RETURNCMD,
+    };
+    unsafe {
+        let menu = CreatePopupMenu().map_err(|e| e.to_string())?;
+        for (i, t) in found.iter().enumerate() {
+            let label = if t.fx & INPUT_FX != 0 { format!("{} (input FX)", t.fx_name) } else { t.fx_name.clone() };
+            let w: Vec<u16> = label.encode_utf16().chain(std::iter::once(0)).collect();
+            // Ids start at 1: 0 means cancelled.
+            let _ = AppendMenuW(menu, MF_STRING, i + 1, windows::core::PCWSTR(w.as_ptr()));
+        }
+        let owner = windows::Win32::Foundation::HWND(main_hwnd() as *mut _);
+        let choice = TrackPopupMenu(menu, TPM_NONOTIFY | TPM_RETURNCMD, 0, 0, 0, owner, None).0 as usize;
+        let _ = DestroyMenu(menu);
+        if choice == 0 || choice > found.len() {
+            return Err(String::new());
+        }
+        Ok(found.swap_remove(choice - 1))
     }
 }
 
