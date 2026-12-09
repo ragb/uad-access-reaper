@@ -629,6 +629,11 @@ impl Dialog {
         self.set_note(on);
     }
 
+    /// Whether the selection is one note of a custom-scale list (Ctrl+arrows and Space act on it).
+    fn on_note_row(&self) -> bool {
+        matches!(self.selected_row().and_then(|r| r.notes), Some((_, Some(_))))
+    }
+
     /// Put the selected note of a custom-scale list in its set (Some(true)), take it out
     /// (Some(false)) or flip it (None), in every octave. False if no note is selected.
     fn set_note(&mut self, on: Option<bool>) -> bool {
@@ -1588,8 +1593,15 @@ pub fn translate_accel(msg: &MSG) -> i32 {
             };
             if let Some(adj) = adj {
                 let origin = if msg.hwnd == d.slider { Origin::Slider } else { Origin::List };
-                if d.current.is_none() {
-                    return 3_000 + push_say("This item has no value.".into());
+                if d.current.is_none() && !d.on_note_row() {
+                    // A custom-scale list heading: say how to edit it.
+                    let list = matches!(d.selected_row().and_then(|r| r.notes), Some((_, None)));
+                    let hint = if list {
+                        "Open the list with Right arrow to change single notes, or type note names in Type a value."
+                    } else {
+                        "This item has no value."
+                    };
+                    return 3_000 + push_say(hint.into());
                 }
                 // The result is spoken when it comes back (on_timer).
                 d.adjust(adj, origin);
