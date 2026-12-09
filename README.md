@@ -20,7 +20,11 @@ Simpler UA plug-ins (compressors, EQs, preamps, single amps) aren't planned: REA
 
 **This is an independent project. It is not affiliated with, endorsed by or supported by Universal Audio.** Universal Audio, UAD and Paradise Guitar Studio are trademarks of their owners.
 
-The user guide is in [docs/en/readme.md](docs/en/readme.md).
+UAD Access relies on how UA's plug-ins work inside (the local control server their own interface uses), which UA doesn't document or support for other software. Any update to UA's plug-ins may break it, without warning.
+
+A note to Universal Audio: if you consider this an unauthorized use of your plug-ins, please be my guest and make it unnecessary: make your plug-in interfaces accessible to screen readers. I built this in a few hours with AI assistance. A well-funded company can do it too.
+
+The user guide is online at <https://ragb.github.io/uad-access-reaper/>. Its source is [docs/en/readme.md](docs/en/readme.md); CI publishes it as HTML on every push to `main`, and the installer's last page offers to open it. The installer doesn't include a copy, as with OSARA.
 
 ## How it works
 
@@ -39,7 +43,7 @@ The findings behind this design are in the project history (Phase 0 captures). T
 
 ## Building
 
-You need Rust (stable, MSVC toolchain) on Windows.
+You need Rust (stable, MSVC toolchain) on Windows. For the installer you also need NSIS. To preview the user guide as HTML, as CI publishes it, run `py -m pip install -r tools/requirements.txt` once, then `py tools\build_guide.py guide.html`.
 
     cargo build --release
     py tools\install.py            (builds, then copies the DLL into REAPER's UserPlugins; quit REAPER first)

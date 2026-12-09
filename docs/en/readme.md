@@ -4,7 +4,7 @@ UAD Access gives screen reader users access to Universal Audio's complex plug-in
 
 **This is an alpha version (0.0.1-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
 
-UAD Access is an independent project. It is not affiliated with, endorsed by or supported by Universal Audio.
+UAD Access is an independent project. It is not affiliated with, endorsed by or supported by Universal Audio. It relies on how UA's plug-ins work inside, which UA doesn't document or support, so any update to UA's plug-ins may break it without warning.
 
 ## What it does
 
@@ -29,12 +29,12 @@ Other Universal Audio plug-ins aren't supported yet, and the actions ignore them
 
 1. Quit REAPER. The installer won't run while REAPER is open.
 2. Run `uad_access_<version>.exe`. It works like OSARA's installer:
-   - accept the licence;
-   - choose "Standard installation" for a normal REAPER, or "Portable installation" and then the portable REAPER's folder;
-   - UAD Access installs into REAPER's UserPlugins folder. It doesn't need administrator rights.
+    - accept the licence;
+    - choose "Standard installation" for a normal REAPER, or "Portable installation" and then the portable REAPER's folder;
+    - UAD Access installs into REAPER's UserPlugins folder. It doesn't need administrator rights.
 3. Start REAPER.
 
-The installer also puts this guide (readme.md) and the licence in a "UAD Access" folder inside REAPER's resource folder. To update, run the new installer over the old one.
+This guide is online at https://ragb.github.io/uad-access-reaper/, and the installer's last page offers to open it. To update, run the new installer over the old one.
 
 To uninstall a standard installation, use "UAD Access for REAPER" in Windows' Installed apps, with REAPER closed. For a portable installation, delete `reaper_uad_access.dll` from its UserPlugins folder, and the "UAD Access" folder.
 
@@ -51,15 +51,15 @@ UAD Access adds three actions to REAPER's Action List. They have no keyboard sho
 The title names the plug-in and its track, for example "Paradise Guitar Studio 2, track 1 guitar - UAD Access". Tab and Shift+Tab move between these parts:
 
 - **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree" below).
-  - Up and Down arrows move between items. Right arrow opens a branch, Left arrow closes it or goes to its parent, as in any tree.
-  - Ctrl+Right arrow and Ctrl+Left arrow change the selected item's value. Add Shift for a bigger step.
-  - The new value is spoken after each change.
+    - Up and Down arrows move between items. Right arrow opens a branch, Left arrow closes it or goes to its parent, as in any tree.
+    - Ctrl+Right arrow and Ctrl+Left arrow change the selected item's value. Add Shift for a bigger step.
+    - The new value is spoken after each change.
 - **Value:** a slider for the selected control. Its spoken value is the plug-in's own text.
-  - Up or Right arrow: next value, or a small step up.
-  - Down or Left arrow: previous value, or a small step down.
-  - Page Up and Page Down: a big step up or down.
-  - Home: the minimum, or the first choice.
-  - End: the maximum, or the last choice.
+    - Up or Right arrow: next value, or a small step up.
+    - Down or Left arrow: previous value, or a small step down.
+    - Page Up and Page Down: a big step up or down.
+    - Home: the minimum, or the first choice.
+    - End: the maximum, or the last choice.
 - **Type a value:** type a number (for example `-6`, or `-6,5` or `-6.5` with decimals), or the name or start of a choice (for example `4:1`), then press Enter. The result is spoken.
 - **Filter:** type part of a control's name to shorten the list. The filter always searches every control, including the ones the Paradise view leaves out.
 - **Presets...:** opens the Presets window (below). Ctrl+P does the same from anywhere in the controls window.
@@ -76,12 +76,12 @@ Undo works exactly as it does with the plug-in's own window: REAPER's undo cover
 Open it with the Presets button or Ctrl+P in the controls window, or straight from REAPER with the action "UAD Access: Presets of the Paradise Guitar Studio in focus or on the selected track". It works like the plug-in's own preset browser:
 
 - **Search:** type and press Enter.
-  - The label reads "Search, describe your tone". Type a description such as "crunchy verby rhythm" or "clean with tape echo". UAD Access says how many presets it found and the first one, and moves you to the list.
-  - Paradise Guitar Studio 2: this is the same search as "Describe your tone" in UA's own browser.
-  - Paradise Guitar Studio 1: UA's own window has no search, but the plug-in ships a search index, and UAD Access uses it.
-  - Either way, UAD Access uses the AI model and the search index that come with the plug-in, so there's nothing extra to download. The first search after REAPER starts takes a moment while the model loads.
-  - If the search index files are missing, the label reads "Search by name", and the list shows the presets whose name contains what you typed.
-  - Pressing Enter with the field empty shows all presets again.
+    - The label reads "Search, describe your tone". Type a description such as "crunchy verby rhythm" or "clean with tape echo". UAD Access says how many presets it found and the first one, and moves you to the list.
+    - Paradise Guitar Studio 2: this is the same search as "Describe your tone" in UA's own browser.
+    - Paradise Guitar Studio 1: UA's own window has no search, but the plug-in ships a search index, and UAD Access uses it.
+    - Either way, UAD Access uses the AI model and the search index that come with the plug-in, so there's nothing extra to download. The first search after REAPER starts takes a moment while the model loads.
+    - If the search index files are missing, the label reads "Search by name", and the list shows the presets whose name contains what you typed.
+    - Pressing Enter with the field empty shows all presets again.
 - **Presets:** all presets, or the search results. Your own are marked "(user)". Moving to a preset loads it after a short pause, so you can arrow through and hear each one. UAD Access then says "Loaded" and the preset's name.
 - **Description:** the selected preset's description, as UA wrote it.
 - **Save preset as:** saves the current settings as a new user preset. REAPER asks for the name. UAD Access then checks the preset list and tells you whether it's there.
