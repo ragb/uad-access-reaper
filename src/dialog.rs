@@ -159,7 +159,13 @@ pub fn open_presets() {
 fn open_with(show_presets: bool) {
     let target = match host::find_target() {
         Ok(t) => t,
-        Err(e) => return host::speak(&e),
+        // An empty error: the choice of plug-in was cancelled; nothing to say.
+        Err(e) => {
+            if !e.is_empty() {
+                host::speak(&e);
+            }
+            return;
+        }
     };
     host::log(&format!("target: {} ({}, {})", target.describe(), target.plugin_id, target.guid));
     // Already open for this plug-in: just bring it back.

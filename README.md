@@ -6,7 +6,7 @@ A REAPER extension that gives screen reader users access to Universal Audio's co
 
 Supported now:
 
-- **Paradise Guitar Studio** and **Paradise Guitar Studio 2**: the whole chain as a tree in signal order, effect slots, amp and cab choice, presets with UA's preset search, and the tuner.
+- **Paradise Guitar Studio** and **Paradise Guitar Studio 2**: the whole chain as a tree in signal order, effect slots, amp and cab choice, presets with UA's preset search, and the tuner. Its 24 automation slots can be assigned too, so any of the 544 controls Paradise hides from REAPER (every amp and pedal knob) can be automated in REAPER.
 - **Electra 88 Vintage Keys**: piano, three pedal slots, preamp, amp model and studio effects rack as a tree, with presets. Most of these controls (pedal choice, amp model, the studio rack's switches and EQ, the piano settings) aren't exposed to REAPER at all.
 - **Waterfall B3 Organ**: drawbar registrations read and typed in one go ("Upper, 8 8, 8 0 0 0, 0 0 0"), and the organ's setup that REAPER can't reach: keyboard split, transpose, MIDI channels, preamp tone, rotary microphones, tuning and noises.
 - **Minimoog**: the front panel grouped as on the instrument, including the 14 controls REAPER can't reach, among them OSC Mod, oscillator 3 keyboard control, the modulation sources, the feedback input and velocity.
@@ -20,9 +20,11 @@ The goal is to add other complex UA plug-ins, one at a time, each with an interf
 
 Simpler UA plug-ins (compressors, EQs, preamps, single amps) aren't planned: REAPER's and OSARA's own parameter access already covers them well.
 
+On a track with several supported plug-ins, the actions show a menu to choose one, as OSARA's FX parameters command does.
+
 **Status: alpha (0.0.2-alpha).** It works for its developer; expect rough edges and changes. Bug reports are welcome in the Issues.
 
-**This is an independent project. It is not affiliated with, endorsed by or supported by Universal Audio.** Universal Audio, UAD and Paradise Guitar Studio are trademarks of their owners.
+**This is an independent project. It is not affiliated with, endorsed by or supported by Universal Audio.** Universal Audio, UAD and the plug-in names used here are trademarks of their owners.
 
 UAD Access relies on how UA's plug-ins work inside (the local control server their own interface uses), which UA doesn't document or support for other software. Any update to UA's plug-ins may break it, without warning.
 
@@ -65,7 +67,10 @@ Source layout:
 - `src/host.rs` handles REAPER access, OSARA speech and finding the target FX.
 - `src/uapw.rs` is the UA control-server client.
 - `src/discovery.rs` finds which port belongs to which FX.
-- `src/dialog.rs` is the controls window.
+- `src/dialog.rs` is the controls window, with the Presets, choice picker and Automation slots windows.
+- `src/profile.rs` defines each supported plug-in's tree, chain summary and special controls (slots, registrations, custom scale, automation slots).
+- `src/session.rs` runs the requests to the plug-in on a worker thread and reads every change back.
+- `src/catalog.rs` reads UA's descriptions of effects, amps and cabs from the plug-in's page code, for the choice picker.
 - `src/slider_a11y.rs` makes a slider expose a text value, the same technique as OSARA's.
 - `src/capture.rs` writes the diagnostic capture.
 - `src/search.rs` is the preset search, over the index files the plug-in ships.

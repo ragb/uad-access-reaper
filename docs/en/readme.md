@@ -49,7 +49,7 @@ To uninstall a standard installation, use "UAD Access for REAPER" in Windows' In
 
 UAD Access adds three actions to REAPER's Action List. They have no keyboard shortcut by default, so assign your own: in the Actions window, search for "UAD Access", select the action, and choose "Add" under Shortcuts.
 
-- **UAD Access: Open controls of the supported UA plug-in in focus or on the selected track.** Opens the controls window. It acts on the supported plug-in whose FX window has focus. If none has focus, it acts on the first supported plug-in on the first selected track, looking first in the track's FX and then in its input FX. The window title says "input FX" when it's on one.
+- **UAD Access: Open controls of the supported UA plug-in in focus or on the selected track.** Opens the controls window. It acts on the supported plug-in whose FX window has focus. If none has focus, it looks at the first selected track, in its FX and then its input FX. With one supported plug-in there, it opens that one. With several, a menu lists them, as OSARA's FX parameters command does: arrow to the one you want and press Enter, or Escape to cancel. Input FX are marked "(input FX)" in the menu, and the window title says "input FX" when it's on one. The Presets and diagnostic capture actions choose the same way.
 - **UAD Access: Presets of the supported UA plug-in in focus or on the selected track.** Opens the Presets window, with the controls window behind it.
 - **UAD Access: Save a diagnostic capture of the supported UA plug-in in focus or on the selected track.** Writes a text file describing the plug-in and everything UAD Access sees, and tells you where it saved it. Send that file to the developer when something doesn't work.
 
@@ -70,6 +70,7 @@ The title names the plug-in and its track, for example "Paradise Guitar Studio 2
 - **Type a value:** type a number (for example `-6`, or `-6,5` or `-6.5` with decimals), or the name or start of a choice (for example `4:1`), then press Enter. The result is spoken.
 - **Filter:** type part of a control's name to shorten the list. The filter always searches every control, including the ones the Paradise view leaves out.
 - **Presets...:** opens the Presets window (below). Ctrl+P does the same from anywhere in the controls window.
+- **Automation slots...:** Paradise only. Opens the Automation slots window (see "Automation slots (Paradise)"). Ctrl+M does the same.
 - **Close:** closes the window. Escape also closes it.
 
 Small steps go to the next value the plug-in actually displays, so you never hear the same value twice. At the end of a range you'll hear "No change" with the value.
@@ -91,7 +92,7 @@ Open it with the Presets button or Ctrl+P in the controls window, or straight fr
     - Pressing Enter with the field empty shows all presets again.
 - **Presets:** all presets, or the search results. Your own are marked "(user)". Moving to a preset loads it after a short pause, so you can arrow through and hear each one. UAD Access then says "Loaded" and the preset's name.
 - **Description:** the selected preset's description, as UA wrote it.
-- **Save preset as:** saves the current settings as a new user preset. REAPER asks for the name. UAD Access then checks the preset list and tells you whether it's there.
+- **Save preset as:** saves the current settings as a new user preset. REAPER asks for the name. UAD Access then checks the preset list and tells you whether it's there. Some plug-ins, such as Electra 88 and Waterfall B3, can't save presets from UAD Access yet; UAD Access says so, and you can use the Save button in the plug-in's own window.
 - **Close:** returns to the controls window. Escape does the same.
 
 ## The Paradise tree
