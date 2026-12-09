@@ -28,6 +28,8 @@ pub const ELECTRA: &str = "uaudio_electra";
 pub const WATERFALL: &str = "uaudio_waterfall_b3";
 /// Minimoog (captures/ws-027.json).
 pub const MINIMOOG: &str = "uaudio_minimoog";
+/// Topline Vocal Suite (captures/ws-034.json).
+pub const VOCAL_SUITE: &str = "uaudio_topline_vocal_suite";
 
 /// The supported plug-ins, each with its own tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,6 +38,7 @@ pub enum Plugin {
     Electra,
     Waterfall,
     Minimoog,
+    VocalSuite,
 }
 
 impl Plugin {
@@ -45,6 +48,7 @@ impl Plugin {
             ELECTRA => Some(Plugin::Electra),
             WATERFALL => Some(Plugin::Waterfall),
             MINIMOOG => Some(Plugin::Minimoog),
+            VOCAL_SUITE => Some(Plugin::VocalSuite),
             _ => None,
         }
     }
@@ -158,6 +162,7 @@ pub fn rows(plugin: Plugin, controls: &[Control], filter: &str) -> Vec<Row> {
         Plugin::Electra => electra_rows(controls),
         Plugin::Waterfall => waterfall_rows(controls),
         Plugin::Minimoog => minimoog_rows(controls),
+        Plugin::VocalSuite => vocal_suite_rows(controls),
     }
 }
 
@@ -170,6 +175,7 @@ pub fn is_structural(plugin: Plugin, id: &str) -> bool {
         }
         Plugin::Waterfall => matches!(id, "rotary_enable" | "split_enable"),
         Plugin::Minimoog => false,
+        Plugin::VocalSuite => id == "eq_dyn_swap",
     }
 }
 
@@ -180,6 +186,7 @@ pub fn chain_summary(plugin: Plugin, controls: &[Control]) -> String {
         Plugin::Electra => electra_summary(controls),
         Plugin::Waterfall => waterfall_summary(controls),
         Plugin::Minimoog => minimoog_summary(controls),
+        Plugin::VocalSuite => vocal_suite_summary(controls),
     }
 }
 
@@ -567,6 +574,176 @@ fn electra_summary(controls: &[Control]) -> String {
         .collect();
     let studio = if studio.is_empty() { "all off".to_string() } else { studio.join(", ") };
     format!("Pedals: {pedals}. Amp: {amp}. Studio: {studio}.")
+}
+
+// ------------------------------------------------------------------ Topline Vocal Suite
+
+/// A module of the chain: (spoken name, on/off control, its own controls, parts). A part is
+/// a sub-module with its own on/off (Analog's Color and Saturate, the Dynamics' Gate,
+/// De-Esser and Compression, the EQ's Air).
+type VsPart = (&'static str, &'static str, &'static [&'static str]);
+type VsModule = (&'static str, &'static str, &'static [&'static str], &'static [VsPart]);
+
+const VS_TUNE: VsModule = ("Tune", "tune_power", &["tune_key", "tune_scale", "tune_speed", "tune_depth", "tune_reference"], &[]);
+const VS_SHIFT: VsModule =
+    ("Shift", "shift_power", &["shift_pitch", "shift_formant", "shift_link", "shift_mix", "shift_mode"], &[]);
+const VS_ANALOG: VsModule = (
+    "Analog",
+    "analog_power",
+    &["analog_circuit", "analog_tone"],
+    &[("Color", "color_power", &["color"]), ("Saturate", "saturate_power", &["saturate"])],
+);
+const VS_DYNAMICS: VsModule = (
+    "Dynamics",
+    "dynamics_power",
+    &[],
+    &[
+        ("Compression", "compression_power", &["compression_amount", "compression_style"]),
+        ("Gate", "gate_power", &["gate_threshold"]),
+        ("De-Esser", "de_esser_power", &["de_esser_amount", "de_esser_solo"]),
+    ],
+);
+const VS_EQ: VsModule = (
+    "EQ",
+    "eq_power",
+    &[
+        "eq_curve",
+        "eq_scale",
+        "eq_lows",
+        "eq_highs",
+        "eq_low_filter",
+        "eq_high_filter",
+        "eq_low_boost",
+        "eq_low_cut",
+        "eq_low_mid_boost",
+        "eq_low_mid_cut",
+        "eq_high_mid_boost",
+        "eq_high_mid_cut",
+        "eq_high_boost",
+        "eq_high_cut",
+        "eq_output_gain",
+        "eq_dyn_swap",
+    ],
+    &[("Air", "eq_air_power", &["eq_air"])],
+);
+const VS_EFFECTS: [VsModule; 4] = [
+    ("Modulation", "modulation_power", &["modulation_style", "modulation_intensity", "modulation_blend"], &[]),
+    (
+        "Delay",
+        "delay_power",
+        &[
+            "delay_style",
+            "delay_time",
+            "delay_mix",
+            "delay_feedback",
+            "delay_width",
+            "delay_modulation",
+            "delay_hpf",
+            "delay_lpf",
+            "delay_to_reverb",
+        ],
+        &[],
+    ),
+    (
+        "Reverb",
+        "reverb_power",
+        &["reverb_type", "reverb_mix", "reverb_length", "reverb_predelay", "reverb_hpf", "reverb_lpf", "reverb_modulation"],
+        &[],
+    ),
+    ("FX Duck", "fx_duck_power", &["fx_duck_amount"], &[]),
+];
+
+/// The modules in processing order, from the plug-in's page (its on/off buttons, in order):
+/// Tune, Shift, Analog, then Dynamics and EQ, then the effects. UA's manual: "switchable
+/// Comp/EQ order"; the swap button's icon is "icon_swap_dyn_eq": with EQ-Dyn Swap On, EQ
+/// comes before Dynamics.
+fn vocal_suite_modules(controls: &[Control], ix: &HashMap<&str, usize>) -> Vec<VsModule> {
+    let swapped = ix.get("eq_dyn_swap").is_some_and(|&i| controls[i].string_value == "On");
+    let mut out = vec![VS_TUNE, VS_SHIFT, VS_ANALOG];
+    if swapped {
+        out.extend([VS_EQ, VS_DYNAMICS]);
+    } else {
+        out.extend([VS_DYNAMICS, VS_EQ]);
+    }
+    out.extend(VS_EFFECTS);
+    out
+}
+
+/// Topline Vocal Suite as a tree. REAPER can't switch most of its modules on or off, nor
+/// choose any style or type; here each module says whether it's on ("Reverb, On"), switches
+/// with Ctrl+Left/Right, and holds its controls and its parts:
+///   Input                     input trim
+///   Tune, Shift, Analog (Color, Saturate), Dynamics (Compression, Gate, De-Esser), EQ (Air),
+///   Modulation, Delay, Reverb, FX Duck    in processing order (EQ-Dyn Swap reorders)
+///   Output                    output trim, power, tuning offset
+/// Hidden: Tool Tips (the plug-in window's own setting).
+fn vocal_suite_rows(controls: &[Control]) -> Vec<Row> {
+    let ix = index(controls);
+    let id = |name: &str| ix.get(name).copied();
+    let mut rows = Vec::new();
+    let add = |rows: &mut Vec<Row>, ids: &[&str], depth: u8| {
+        for name in ids {
+            if let Some(&i) = ix.get(name) {
+                rows.push(Row::plain(i, depth));
+            }
+        }
+    };
+    rows.push(Row::heading("Input", None));
+    add(&mut rows, &["input_trim"], 1);
+    for (name, power, ids, parts) in vocal_suite_modules(controls, &ix) {
+        rows.push(Row::heading(name, id(power)));
+        add(&mut rows, ids, 1);
+        for (part, part_power, part_ids) in parts {
+            rows.push(Row { depth: 1, ..Row::heading(part, id(part_power)) });
+            add(&mut rows, part_ids, 2);
+        }
+    }
+    rows.push(Row::heading("Output", None));
+    add(&mut rows, &["output_trim", "power", "ua_standard_master_tuning_offset"], 1);
+    rows
+}
+
+/// The chain in one sentence: the modules that are on, in order, with their key setting,
+/// e.g. "Tune C Chromatic. Shift. Analog Solid State, Flat. Compression Focused. Gate.
+/// De-Esser. EQ Full Range. Modulation Chorus. Delay Studio Tape, 1/4. Reverb Plate. FX Duck."
+fn vocal_suite_summary(controls: &[Control]) -> String {
+    let ix = index(controls);
+    let val = |id: &str| ix.get(id).map(|&i| controls[i].string_value.clone()).unwrap_or_default();
+    let on = |id: &str| ix.get(id).is_some_and(|&i| controls[i].string_value == "On");
+    let detail = |name: &str| -> String {
+        match name {
+            "Tune" => format!(" {} {}", val("tune_key"), val("tune_scale")),
+            "Analog" => format!(" {}, {}", val("analog_circuit"), val("analog_tone")),
+            "Compression" => format!(" {}", val("compression_style")),
+            "EQ" => format!(" {}", val("eq_curve")),
+            "Modulation" => format!(" {}", val("modulation_style")),
+            "Delay" => format!(" {}, {}", val("delay_style"), val("delay_time")),
+            "Reverb" => format!(" {}", val("reverb_type")),
+            _ => String::new(),
+        }
+    };
+    let mut parts = Vec::new();
+    for (name, power, _, subs) in vocal_suite_modules(controls, &ix) {
+        if !on(power) {
+            continue;
+        }
+        match name {
+            // Dynamics has no setting of its own: name the parts that are on.
+            "Dynamics" => {
+                for (sub, sub_power, _) in subs {
+                    if on(sub_power) {
+                        parts.push(format!("{sub}{}", detail(sub)));
+                    }
+                }
+            }
+            "EQ" if on("eq_air_power") => parts.push(format!("EQ{}, with Air", detail("EQ"))),
+            _ => parts.push(format!("{name}{}", detail(name))),
+        }
+    }
+    if parts.is_empty() {
+        return "Everything is off.".to_string();
+    }
+    parts.join(". ") + "."
 }
 
 // ------------------------------------------------------------------ Minimoog
@@ -1025,6 +1202,39 @@ mod tests {
             chain_summary(Plugin::Minimoog, &controls),
             "Oscillators: 1 16' Saw, 2 32' Saw, 3 off. Mixer: Oscillator 1 10, Oscillator 2 10, External 0 feedback. \
              Filter cutoff 5, emphasis 0.9305."
+        );
+    }
+
+    /// Topline Vocal Suite (captures/ws-034.json, crawled 2026-12-09): every module on,
+    /// EQ-Dyn Swap off.
+    #[test]
+    fn vocal_suite_layout() {
+        assert_eq!(Plugin::from_id(VOCAL_SUITE), Some(Plugin::VocalSuite));
+        let Some(controls) = crawl_controls("ws-034.json") else { return };
+        let rows = rows(Plugin::VocalSuite, &controls, "");
+        let text: Vec<String> = rows.iter().map(|r| row_text(&controls, r)).collect();
+        println!("{} rows
+{}", rows.len(), chain_summary(Plugin::VocalSuite, &controls));
+        for (r, t) in rows.iter().zip(&text) {
+            println!("{}{t}", "    ".repeat(r.depth as usize));
+        }
+        let tops: Vec<&str> = rows.iter().zip(&text).filter(|(r, _)| r.depth == 0).map(|(_, t)| t.as_str()).collect();
+        assert_eq!(
+            tops,
+            [
+                "Input", "Tune, On", "Shift, On", "Analog, On", "Dynamics, On", "EQ, On", "Modulation, On",
+                "Delay, On", "Reverb, On", "FX Duck, On", "Output"
+            ]
+        );
+        assert!(text.iter().any(|t| t == "Compression, On"));
+        assert!(text.iter().any(|t| t == "Air, On"));
+        // Every control is in the tree except the window's Tool Tips setting.
+        let shown: std::collections::HashSet<usize> = rows.iter().filter_map(|r| r.control).collect();
+        assert_eq!(shown.len(), controls.len() - 1);
+        assert!(!text.iter().any(|t| t.starts_with("Tool Tips")));
+        assert_eq!(
+            chain_summary(Plugin::VocalSuite, &controls),
+            "Tune C Chromatic. Shift. Analog Solid State, Flat. Compression Focused. Gate. De-Esser. EQ Full Range, with Air. Modulation Chorus. Delay Studio Tape, 1/4. Reverb Plate. FX Duck."
         );
     }
 }

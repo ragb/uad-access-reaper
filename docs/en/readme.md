@@ -1,6 +1,6 @@
 # UAD Access for REAPER: user guide
 
-UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys, Waterfall B3 Organ and Minimoog; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
+UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog and Topline Vocal Suite; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
 
 **This is an alpha version (0.0.2-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
 
@@ -21,6 +21,7 @@ This version gives you a controls window shaped like each supported plug-in:
 - **Electra 88 Vintage Keys:** the piano, pedals, preamp, amp and studio rack as a tree, where you change and switch pedals and choose the amp model, with presets. Many of these controls can't be reached from REAPER at all, because Electra doesn't expose them as parameters. See "The Electra 88 tree".
 - **Waterfall B3 Organ:** the drawbars as registrations you can read and type in one go, plus the organ's setup that REAPER can't reach (keyboard split, transpose, MIDI channels, preamp tone, rotary microphones, tuning and noises), with presets. See "The Waterfall B3 tree".
 - **Minimoog:** the front panel grouped as on the instrument, including the switches REAPER can't reach (oscillator modulation, oscillator 3 keyboard control, modulation sources, the feedback input, velocity and keyboard settings), with presets. See "The Minimoog tree".
+- **Topline Vocal Suite:** the whole vocal chain as modules you can switch on and off, with their styles and types, none of which REAPER can reach for most modules, with presets. See "The Topline Vocal Suite tree".
 
 Other Universal Audio plug-ins aren't supported yet, and the actions ignore them. For those, use REAPER's and OSARA's own parameter access. Support for other complex UA plug-ins is planned; simple ones like compressors and EQs are already well covered by REAPER and OSARA.
 
@@ -28,7 +29,7 @@ Other Universal Audio plug-ins aren't supported yet, and the actions ignore them
 
 - REAPER 7 on Windows.
 - OSARA, which provides the speech.
-- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2, Electra 88 Vintage Keys, Waterfall B3 Organ or Minimoog.
+- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2, Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog or Topline Vocal Suite.
 
 ## Installing
 
@@ -55,7 +56,7 @@ UAD Access adds three actions to REAPER's Action List. They have no keyboard sho
 
 The title names the plug-in and its track, for example "Paradise Guitar Studio 2, track 1 guitar - UAD Access". Tab and Shift+Tab move between these parts:
 
-- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree", "The Electra 88 tree", "The Waterfall B3 tree" and "The Minimoog tree" below).
+- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree", "The Electra 88 tree", "The Waterfall B3 tree", "The Minimoog tree" and "The Topline Vocal Suite tree" below).
     - Up and Down arrows move between items. Right arrow opens a branch, Left arrow closes it or goes to its parent, as in any tree.
     - Ctrl+Right arrow and Ctrl+Left arrow change the selected item's value. Add Shift for a bigger step.
     - The new value is spoken after each change.
@@ -194,8 +195,30 @@ Ctrl+Shift+C speaks the patch, for example "Oscillators: 1 16' Saw, 2 32' Saw, 3
 
 The Minimoog's presets load from its preset files, like Electra's; search is by name.
 
+## The Topline Vocal Suite tree
+
+Topline Vocal Suite is a chain of modules. REAPER can't switch most of them on or off (only Modulation, Delay, Reverb and FX Duck), and can't choose any style or type: analog circuit and tone, compression style, EQ curve, modulation, delay and reverb types. UAD Access shows the modules in processing order, as the plug-in's navigation bar does. Each says whether it's on, for example "Reverb, On"; Ctrl+Left and Ctrl+Right switch it. Inside are its controls, and some modules have parts with their own switch.
+
+1. **Input:** Input Trim.
+2. **Tune:** key, scale, speed, depth and reference.
+3. **Shift:** pitch, formant, link, mix and mode (Live or Mixing).
+4. **Analog:** circuit and tone, and its two parts, **Color** and **Saturate**, each with its own switch and amount.
+5. **Dynamics:** its three parts, **Compression** (amount and style), **Gate** (threshold) and **De-Esser** (amount and solo), each with its own switch.
+6. **EQ:** curve, scale, lows and highs, the filters, the boost and cut of each band, output gain, EQ-Dyn Swap, and its part **Air**, with its own switch.
+7. **Modulation:** style, intensity and blend.
+8. **Delay:** style, time, mix, feedback, width, modulation, filters and the send to the reverb.
+9. **Reverb:** type, mix, length, predelay, filters and modulation.
+10. **FX Duck:** how much the effects duck under the voice.
+11. **Output:** Output Trim, Power and the tuning offset.
+
+EQ-Dyn Swap, inside EQ, changes the order of the Dynamics and EQ modules; the tree follows it, so with the swap on, EQ comes before Dynamics.
+
+Ctrl+Shift+C speaks the modules that are on, in order, with their main setting, for example "Tune C Chromatic. Shift. Analog Solid State, Flat. Compression Focused. Gate. De-Esser. EQ Full Range, with Air. Modulation Chorus. Delay Studio Tape, 1/4. Reverb Plate. FX Duck."
+
+Topline Vocal Suite's presets load from its preset files, like Electra's; search is by name.
+
 ## When it can't find the plug-in
 
-- **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88, Waterfall B3 or the Minimoog, or focus its FX window. Other UA plug-ins aren't supported yet.
+- **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88, Waterfall B3, the Minimoog or Topline Vocal Suite, or focus its FX window. Other UA plug-ins aren't supported yet.
 - **"Could not find the control connection":** the plug-in may still be loading. Wait a moment and try again.
 - **Two copies of the same plug-in with identical settings:** UAD Access can't yet tell which is which. Change any control on the one you want, then try again.
