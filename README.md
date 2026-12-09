@@ -11,6 +11,7 @@ Supported now:
 - **Waterfall B3 Organ**: drawbar registrations read and typed in one go ("Upper, 8 8, 8 0 0 0, 0 0 0"), and the organ's setup that REAPER can't reach: keyboard split, transpose, MIDI channels, preamp tone, rotary microphones, tuning and noises.
 - **Minimoog**: the front panel grouped as on the instrument, including the 14 controls REAPER can't reach, among them OSC Mod, oscillator 3 keyboard control, the modulation sources, the feedback input and velocity.
 - **Topline Vocal Suite**: the vocal chain as modules in processing order, each with its on/off switch, style or type, and controls. From REAPER, 8 of its 11 modules can't be switched on or off and no style or type can be chosen.
+- **Topline Vocal Tune**: an accessible custom-scale editor (allowed and ignored notes, toggled one by one or typed as note names), plus the MIDI settings and Live or Mixing mode that REAPER can't reach.
 
 The goal is to add other complex UA plug-ins, one at a time, each with an interface shaped like the plug-in. Candidates, from a survey of the installed UA plug-ins:
 

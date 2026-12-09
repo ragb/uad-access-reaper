@@ -581,8 +581,14 @@ impl Dialog {
     /// Update the tree items that show this control (as the item's control, or as a slot's
     /// on/off state).
     fn refresh_item(&mut self, control: usize) {
+        let id = &self.controls[control].id;
+        let note_mask = id.starts_with("note_allowed_") || id.starts_with("note_bypass_");
         for (pos, r) in self.shown.iter().enumerate() {
-            if r.control == Some(control) || r.slot.is_some_and(|s| s.power == Some(control)) || r.summary.contains(&control) {
+            if r.control == Some(control)
+                || r.slot.is_some_and(|s| s.power == Some(control))
+                || r.summary.contains(&control)
+                || (note_mask && r.notes.is_some())
+            {
                 let mut text = wide(&profile::row_text(&self.controls, r));
                 let item = TVITEMEXW {
                     mask: TVIF_TEXT,
@@ -610,7 +616,35 @@ impl Dialog {
     fn adjust(&mut self, adj: Adjust, origin: Origin) {
         if let Some(i) = self.current {
             self.session.adjust(&self.controls[i].id, adj, origin);
+            return;
         }
+        // A note of Vocal Tune's custom scale: up/next puts it in the set, down/previous
+        // takes it out, Toggle flips it.
+        let on = match adj {
+            Adjust::Step(d) | Adjust::Big(d) => Some(d > 0),
+            Adjust::Max => Some(true),
+            Adjust::Min => Some(false),
+            Adjust::Toggle => None,
+        };
+        self.set_note(on);
+    }
+
+    /// Whether the selection is one note of a custom-scale list (Ctrl+arrows and Space act on it).
+    fn on_note_row(&self) -> bool {
+        matches!(self.selected_row().and_then(|r| r.notes), Some((_, Some(_))))
+    }
+
+    /// Put the selected note of a custom-scale list in its set (Some(true)), take it out
+    /// (Some(false)) or flip it (None), in every octave. False if no note is selected.
+    fn set_note(&mut self, on: Option<bool>) -> bool {
+        let Some((set, Some(pc))) = self.selected_row().and_then(|r| r.notes) else { return false };
+        let pcs = profile::note_pcs(&self.controls, set);
+        let bit = 1u16 << pc;
+        let now = profile::note_state(&self.controls, set, pc) == Some(true);
+        let want = on.unwrap_or(!now);
+        let pcs = if want { pcs | bit } else { pcs & !bit };
+        self.session.set_notes(set, profile::note_masks(set, pcs), Some(pc));
+        true
     }
 
     fn apply_typed(&mut self) {
@@ -619,6 +653,14 @@ impl Dialog {
             let n = GetWindowTextW(self.value_edit, &mut buf);
             String::from_utf16_lossy(&buf[..n as usize]).trim().to_string()
         };
+        // A custom-scale note list (Vocal Tune): note names set the list, in every octave.
+        if let Some((set, None)) = self.selected_row().and_then(|r| r.notes) {
+            match profile::parse_notes(&text) {
+                Some(pcs) => self.session.set_notes(set, profile::note_masks(set, pcs), None),
+                None => host::speak("Type note names, for example C D E F G A B. Sharps and flats: C sharp, C#, D flat or Db. Or all, or none."),
+            }
+            return;
+        }
         // A heading that sums up several controls (a Waterfall drawbar registration): the
         // digits set them all at once, e.g. "888000000".
         if let Some(row) = self.selected_row().filter(|r| r.control.is_none() && !r.summary.is_empty()).cloned() {
@@ -1507,6 +1549,10 @@ pub fn translate_accel(msg: &MSG) -> i32 {
             if ctrl && shift && !alt && vk == b'C' as u16 {
                 return 3_000 + push_say(d.chain_summary());
             }
+            // Space on a note of Vocal Tune's custom scale: toggle it.
+            if msg.hwnd == d.list && !alt && !ctrl && !shift && vk == VK_SPACE.0 && d.set_note(None) {
+                return 1;
+            }
             // Slot keys, in the list.
             if msg.hwnd == d.list && !alt {
                 let key = match vk {
@@ -1547,8 +1593,15 @@ pub fn translate_accel(msg: &MSG) -> i32 {
             };
             if let Some(adj) = adj {
                 let origin = if msg.hwnd == d.slider { Origin::Slider } else { Origin::List };
-                if d.current.is_none() {
-                    return 3_000 + push_say("This item has no value.".into());
+                if d.current.is_none() && !d.on_note_row() {
+                    // A custom-scale list heading: say how to edit it.
+                    let list = matches!(d.selected_row().and_then(|r| r.notes), Some((_, None)));
+                    let hint = if list {
+                        "Open the list with Right arrow to change single notes, or type note names in Type a value."
+                    } else {
+                        "This item has no value."
+                    };
+                    return 3_000 + push_say(hint.into());
                 }
                 // The result is spoken when it comes back (on_timer).
                 d.adjust(adj, origin);

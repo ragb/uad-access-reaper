@@ -1,6 +1,6 @@
 # UAD Access for REAPER: user guide
 
-UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog and Topline Vocal Suite; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
+UAD Access gives screen reader users access to Universal Audio's complex plug-ins (UADx or UAD Native, VST3) inside REAPER. This version supports Paradise Guitar Studio (versions 1 and 2), Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog, Topline Vocal Suite and Topline Vocal Tune; other complex UA plug-ins are planned. It speaks through OSARA, so it works with any screen reader OSARA supports, such as NVDA, JAWS or Narrator.
 
 **This is an alpha version (0.0.2-alpha).** It works, but it has only been tested by its developer, and things may change or break. Back up your projects, and please report problems.
 
@@ -22,6 +22,7 @@ This version gives you a controls window shaped like each supported plug-in:
 - **Waterfall B3 Organ:** the drawbars as registrations you can read and type in one go, plus the organ's setup that REAPER can't reach (keyboard split, transpose, MIDI channels, preamp tone, rotary microphones, tuning and noises), with presets. See "The Waterfall B3 tree".
 - **Minimoog:** the front panel grouped as on the instrument, including the switches REAPER can't reach (oscillator modulation, oscillator 3 keyboard control, modulation sources, the feedback input, velocity and keyboard settings), with presets. See "The Minimoog tree".
 - **Topline Vocal Suite:** the whole vocal chain as modules you can switch on and off, with their styles and types, none of which REAPER can reach for most modules, with presets. See "The Topline Vocal Suite tree".
+- **Topline Vocal Tune:** an accessible editor for its custom scale (which notes are allowed and which are ignored), plus its MIDI settings and Live or Mixing mode, which REAPER can't reach. See "The Topline Vocal Tune tree".
 
 Other Universal Audio plug-ins aren't supported yet, and the actions ignore them. For those, use REAPER's and OSARA's own parameter access. Support for other complex UA plug-ins is planned; simple ones like compressors and EQs are already well covered by REAPER and OSARA.
 
@@ -29,7 +30,7 @@ Other Universal Audio plug-ins aren't supported yet, and the actions ignore them
 
 - REAPER 7 on Windows.
 - OSARA, which provides the speech.
-- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2, Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog or Topline Vocal Suite.
+- At least one supported plug-in, UADx or UAD Native, in VST3 format: Paradise Guitar Studio, Paradise Guitar Studio 2, Electra 88 Vintage Keys, Waterfall B3 Organ, Minimoog, Topline Vocal Suite or Topline Vocal Tune.
 
 ## Installing
 
@@ -56,7 +57,7 @@ UAD Access adds three actions to REAPER's Action List. They have no keyboard sho
 
 The title names the plug-in and its track, for example "Paradise Guitar Studio 2, track 1 guitar - UAD Access". Tab and Shift+Tab move between these parts:
 
-- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree", "The Electra 88 tree", "The Waterfall B3 tree", "The Minimoog tree" and "The Topline Vocal Suite tree" below).
+- **Controls:** a tree of the controls, each with its current value, in signal order (see "The Paradise tree", "The Electra 88 tree", "The Waterfall B3 tree", "The Minimoog tree", "The Topline Vocal Suite tree" and "The Topline Vocal Tune tree" below).
     - Up and Down arrows move between items. Right arrow opens a branch, Left arrow closes it or goes to its parent, as in any tree.
     - Ctrl+Right arrow and Ctrl+Left arrow change the selected item's value. Add Shift for a bigger step.
     - The new value is spoken after each change.
@@ -217,8 +218,29 @@ Ctrl+Shift+C speaks the modules that are on, in order, with their main setting, 
 
 Topline Vocal Suite's presets load from its preset files, like Electra's; search is by name.
 
+## The Topline Vocal Tune tree
+
+REAPER exposes Vocal Tune's main correction controls. It can't reach the custom scale, which UA's window edits by clicking keys on a keyboard and which is stored as numbers that mean nothing when read aloud, nor the MIDI settings or the Live or Mixing mode. The branches:
+
+1. **Correction:** key, scale, speed, sustain, natural mode and amount.
+2. **Shift:** says whether shift is on; Ctrl+Left and Ctrl+Right switch it. Inside are mix, pitch, formant and formant link.
+3. **Custom Scale:** says whether the custom scale is on; Ctrl+Left and Ctrl+Right switch it. Inside are Keyboard Mode and the two note lists:
+    - **Allowed notes:** the notes the correction may move to. The list says its notes, for example "Allowed notes: C, D, E, F, G, A, B", or "all 12" or "none". Inside are the 12 notes, each saying "allowed" or "not allowed".
+    - **Ignored notes:** the notes left uncorrected (UA's "Ignore Note" keyboard mode). Each note says "ignored" or "corrected".
+4. **MIDI:** MIDI input (Off, Repitch or Define Scale), latch, pitch wheel depth and octaves.
+5. **Settings:** Live or Mixing mode, key finder, the reference pitch, power and the tuning offset.
+
+Editing the custom scale:
+
+- On a note: Space toggles it, Ctrl+Right puts it in the list, Ctrl+Left takes it out. The change applies to that note in every octave, and you hear the result, for example "F sharp, not allowed".
+- On a list (Allowed notes or Ignored notes): tab to "Type a value", type the notes and press Enter, for example `C D E F G A B`. Sharps and flats can be typed as words or symbols: `C sharp` or `C#`, `D flat` or `Db`. `all` or `none` set every note. Typing replaces the whole list, so to add a single note to the current scale, toggle it in the list instead. You hear the new list.
+- The custom scale only takes effect when Custom Scale is on.
+- If you edited single octaves in UA's window, a note can differ between octaves; it then says "in some octaves", and the list names those notes separately. Changing that note from UAD Access sets it the same in every octave.
+
+Ctrl+Shift+C speaks the main settings, for example "Key C, Chromatic, speed 40. Shift on. Custom scale off; allowed notes: all 12."
+
 ## When it can't find the plug-in
 
-- **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88, Waterfall B3, the Minimoog or Topline Vocal Suite, or focus its FX window. Other UA plug-ins aren't supported yet.
+- **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88, Waterfall B3, the Minimoog, Topline Vocal Suite or Topline Vocal Tune, or focus its FX window. Other UA plug-ins aren't supported yet.
 - **"Could not find the control connection":** the plug-in may still be loading. Wait a moment and try again.
 - **Two copies of the same plug-in with identical settings:** UAD Access can't yet tell which is which. Change any control on the one you want, then try again.
