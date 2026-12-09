@@ -30,6 +30,8 @@ pub const WATERFALL: &str = "uaudio_waterfall_b3";
 pub const MINIMOOG: &str = "uaudio_minimoog";
 /// Topline Vocal Suite (captures/ws-034.json).
 pub const VOCAL_SUITE: &str = "uaudio_topline_vocal_suite";
+/// Topline Vocal Tune (captures/ws-030.json).
+pub const VOCAL_TUNE: &str = "uaudio_topline_vocal_tune";
 
 /// The supported plug-ins, each with its own tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +41,7 @@ pub enum Plugin {
     Waterfall,
     Minimoog,
     VocalSuite,
+    VocalTune,
 }
 
 impl Plugin {
@@ -49,6 +52,7 @@ impl Plugin {
             WATERFALL => Some(Plugin::Waterfall),
             MINIMOOG => Some(Plugin::Minimoog),
             VOCAL_SUITE => Some(Plugin::VocalSuite),
+            VOCAL_TUNE => Some(Plugin::VocalTune),
             _ => None,
         }
     }
@@ -124,21 +128,58 @@ pub struct Row {
     /// Controls a heading sums up in its text, in order (Waterfall's drawbar registrations:
     /// "Upper, 888 000 000"). Typing digits on such a heading sets them all.
     pub summary: Vec<usize>,
+    /// Topline Vocal Tune's custom scale: a note list (None) or one of its notes (Some(pitch
+    /// class, 0 = C)). These rows have no control; their state is in the note bitmasks.
+    pub notes: Option<(NoteSet, Option<u8>)>,
+}
+
+/// Topline Vocal Tune keeps its custom scale in two sets of bitmask controls, one per MIDI
+/// octave (note_allowed_00 to _10, note_bypass_00 to _10): bit n of octave k is MIDI note
+/// 12k + n, C being bit 0 (its page code: getCustomBit). Allowed notes are the ones the
+/// correction may use; ignored notes are left uncorrected ("Ignore Note" keyboard mode).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NoteSet {
+    Allowed,
+    Ignored,
+}
+
+impl NoteSet {
+    fn prefix(self) -> &'static str {
+        match self {
+            NoteSet::Allowed => "note_allowed_",
+            NoteSet::Ignored => "note_bypass_",
+        }
+    }
+    pub fn spoken(self) -> &'static str {
+        match self {
+            NoteSet::Allowed => "Allowed notes",
+            NoteSet::Ignored => "Ignored notes",
+        }
+    }
+    fn on_word(self, on: bool) -> &'static str {
+        match (self, on) {
+            (NoteSet::Allowed, true) => "allowed",
+            (NoteSet::Allowed, false) => "not allowed",
+            (NoteSet::Ignored, true) => "ignored",
+            (NoteSet::Ignored, false) => "corrected",
+        }
+    }
 }
 
 impl Row {
     fn plain(control: usize, depth: u8) -> Row {
-        Row { control: Some(control), label: None, slot: None, depth, summary: Vec::new() }
+        Row { control: Some(control), label: None, slot: None, depth, summary: Vec::new(), notes: None }
     }
     fn heading(name: &str, control: Option<usize>) -> Row {
-        Row { control, label: Some(name.to_string()), slot: None, depth: 0, summary: Vec::new() }
+        Row { control, label: Some(name.to_string()), slot: None, depth: 0, summary: Vec::new(), notes: None }
     }
     /// Identifies the item across rebuilds (to keep the selection and what is expanded).
     pub fn key(&self, controls: &[Control]) -> String {
-        match (self.control, &self.label) {
-            (Some(c), _) => controls[c].id.clone(),
-            (None, Some(l)) => format!("heading:{l}"),
-            (None, None) => String::new(),
+        match (self.control, &self.label, self.notes) {
+            (_, _, Some((set, Some(pc)))) => format!("note:{set:?}:{pc}"),
+            (Some(c), _, _) => controls[c].id.clone(),
+            (None, Some(l), _) => format!("heading:{l}"),
+            (None, None, _) => String::new(),
         }
     }
 }
@@ -163,6 +204,7 @@ pub fn rows(plugin: Plugin, controls: &[Control], filter: &str) -> Vec<Row> {
         Plugin::Waterfall => waterfall_rows(controls),
         Plugin::Minimoog => minimoog_rows(controls),
         Plugin::VocalSuite => vocal_suite_rows(controls),
+        Plugin::VocalTune => vocal_tune_rows(controls),
     }
 }
 
@@ -176,6 +218,7 @@ pub fn is_structural(plugin: Plugin, id: &str) -> bool {
         Plugin::Waterfall => matches!(id, "rotary_enable" | "split_enable"),
         Plugin::Minimoog => false,
         Plugin::VocalSuite => id == "eq_dyn_swap",
+        Plugin::VocalTune => false,
     }
 }
 
@@ -187,6 +230,7 @@ pub fn chain_summary(plugin: Plugin, controls: &[Control]) -> String {
         Plugin::Waterfall => waterfall_summary(controls),
         Plugin::Minimoog => minimoog_summary(controls),
         Plugin::VocalSuite => vocal_suite_summary(controls),
+        Plugin::VocalTune => vocal_tune_summary(controls),
     }
 }
 
@@ -289,7 +333,7 @@ fn section_rows(rows: &mut Vec<Row>, controls: &[Control], ix: &HashMap<&str, us
     for n in 1..=s.slots() {
         let Some(&slot) = ix.get(format!("{}_{n}", s.id()).as_str()) else { continue };
         let power = ix.get(format!("{}_{n}_power", s.id()).as_str()).copied();
-        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1, summary: Vec::new() });
+        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1, summary: Vec::new(), notes: None });
         let effect = &controls[slot].string_value;
         if effect == "None" || effect.is_empty() {
             continue;
@@ -299,7 +343,7 @@ fn section_rows(rows: &mut Vec<Row>, controls: &[Control], ix: &HashMap<&str, us
         for (i, c) in controls.iter().enumerate() {
             if c.name.starts_with(&prefix) {
                 let label = c.name.strip_prefix(&strip).unwrap_or(&c.name).to_string();
-                rows.push(Row { control: Some(i), label: Some(label), slot: None, depth: 2, summary: Vec::new() });
+                rows.push(Row { control: Some(i), label: Some(label), slot: None, depth: 2, summary: Vec::new(), notes: None });
             }
         }
     }
@@ -316,6 +360,17 @@ fn is_off(c: &Control) -> bool {
 /// What an item says: "Input Trim, 0.0 dB", "Slot 3, Gold Overdrive, off", "Amp, Beast '83",
 /// or just "Input".
 pub fn row_text(controls: &[Control], row: &Row) -> String {
+    match row.notes {
+        Some((set, Some(pc))) => {
+            let state = match note_state(controls, set, pc) {
+                Some(on) => set.on_word(on),
+                None => "in some octaves",
+            };
+            return format!("{}, {state}", NOTE_NAMES[pc as usize]);
+        }
+        Some((set, None)) => return format!("{}: {}", set.spoken(), note_set_text(controls, set)),
+        None => {}
+    }
     let Some(ci) = row.control else {
         let label = row.label.clone().unwrap_or_default();
         if row.summary.is_empty() {
@@ -337,6 +392,114 @@ pub fn row_text(controls: &[Control], row: &Row) -> String {
         }
         None => format!("{}, {}", row.label.as_deref().unwrap_or(&c.name), c.string_value),
     }
+}
+
+// ------------------------------------------------------------------ note sets (Vocal Tune)
+
+/// Pitch classes as spoken (UA writes "C#/Db"; "C sharp" reads better).
+pub const NOTE_NAMES: [&str; 12] =
+    ["C", "C sharp", "D", "D sharp", "E", "F", "F sharp", "G", "G sharp", "A", "A sharp", "B"];
+
+/// The octaves the plug-in's keyboard shows and edits (MIDI notes 36 to 95): a note's state
+/// is read from these.
+const NOTE_OCTAVES_SHOWN: std::ops::RangeInclusive<usize> = 3..=7;
+/// Every octave with a bitmask; the last holds only MIDI notes 120 to 127 (8 bits).
+const NOTE_OCTAVES: std::ops::RangeInclusive<usize> = 0..=10;
+
+fn note_mask(controls: &[Control], set: NoteSet, octave: usize) -> Option<u32> {
+    let id = format!("{}{octave:02}", set.prefix());
+    controls.iter().find(|c| c.id == id).and_then(|c| c.real_value.as_f64()).map(|v| v as u32)
+}
+
+/// Whether a pitch class is in the set across the shown octaves: Some(true/false), or None
+/// when it differs between octaves.
+pub fn note_state(controls: &[Control], set: NoteSet, pc: u8) -> Option<bool> {
+    let states: Vec<bool> =
+        NOTE_OCTAVES_SHOWN.filter_map(|k| note_mask(controls, set, k)).map(|m| m & (1 << pc) != 0).collect();
+    if states.is_empty() {
+        return Some(false);
+    }
+    let first = states[0];
+    states.iter().all(|&s| s == first).then_some(first)
+}
+
+/// The set's notes, e.g. "C, D, E, F, G, A, B", "all 12" or "none" (notes that differ between
+/// octaves are named with "in some octaves").
+pub fn note_set_text(controls: &[Control], set: NoteSet) -> String {
+    let mut on = Vec::new();
+    let mut some = Vec::new();
+    for pc in 0..12u8 {
+        match note_state(controls, set, pc) {
+            Some(true) => on.push(NOTE_NAMES[pc as usize]),
+            Some(false) => {}
+            None => some.push(NOTE_NAMES[pc as usize]),
+        }
+    }
+    let mut text = match on.len() {
+        12 => "all 12".to_string(),
+        0 => "none".to_string(),
+        _ => on.join(", "),
+    };
+    if !some.is_empty() {
+        text.push_str(&format!("; in some octaves: {}", some.join(", ")));
+    }
+    text
+}
+
+/// The tree row of one note of a set (for saying its state).
+pub fn note_row(set: NoteSet, pc: u8) -> Row {
+    Row { depth: 2, notes: Some((set, Some(pc))), ..Row::heading(NOTE_NAMES[pc as usize], None) }
+}
+
+/// The bitmask control values that put exactly these pitch classes (bit n = pitch class n)
+/// in the set, in every octave: (control id, value).
+pub fn note_masks(set: NoteSet, pcs: u16) -> Vec<(String, f64)> {
+    NOTE_OCTAVES
+        .map(|k| {
+            let bits = if k == 10 { pcs & 0xFF } else { pcs & 0xFFF };
+            (format!("{}{k:02}", set.prefix()), bits as f64)
+        })
+        .collect()
+}
+
+/// The set's pitch classes now, as a 12-bit mask (from the shown octaves; a note counts when
+/// it's in the set in any of them).
+pub fn note_pcs(controls: &[Control], set: NoteSet) -> u16 {
+    NOTE_OCTAVES_SHOWN.filter_map(|k| note_mask(controls, set, k)).fold(0u16, |acc, m| acc | (m as u16 & 0xFFF))
+}
+
+/// Note names typed by the user ("C D E F G A B", "C#, Eb", "all", "none") as a 12-bit mask.
+pub fn parse_notes(text: &str) -> Option<u16> {
+    let t = text.trim().to_lowercase();
+    match t.as_str() {
+        "all" => return Some(0xFFF),
+        "none" => return Some(0),
+        _ => {}
+    }
+    let mut mask = 0u16;
+    let mut any = false;
+    for word in t.split(|c: char| c.is_whitespace() || c == ',' || c == '/').filter(|w| !w.is_empty()) {
+        let mut chars = word.chars();
+        let base: i32 = match chars.next()? {
+            'c' => 0,
+            'd' => 2,
+            'e' => 4,
+            'f' => 5,
+            'g' => 7,
+            'a' => 9,
+            'b' => 11,
+            _ => return None,
+        };
+        let shift: i32 = match chars.as_str() {
+            "" => 0,
+            "#" | "sharp" | "s" => 1,
+            "b" | "flat" => -1,
+            _ => return None,
+        };
+        mask |= 1 << (base + shift).rem_euclid(12);
+        any = true;
+    }
+    any.then_some(mask)
 }
 
 /// A drawbar registration as organists write it, grouped like the drawbars' colours (nine
@@ -488,7 +651,7 @@ fn electra_rows(controls: &[Control]) -> Vec<Row> {
                 && !electra_unused_time(controls, &ix, &c.id)
             {
                 let label = c.name.strip_prefix(strip).map(str::to_string);
-                rows.push(Row { control: Some(i), label, slot: None, depth, summary: Vec::new() });
+                rows.push(Row { control: Some(i), label, slot: None, depth, summary: Vec::new(), notes: None });
             }
         }
     };
@@ -520,7 +683,7 @@ fn electra_rows(controls: &[Control]) -> Vec<Row> {
     for n in 1..=s.slots() {
         let Some(slot) = id(&format!("{}_{n}", s.id())) else { continue };
         let power = id(&format!("{}_{n}_power", s.id()));
-        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1, summary: Vec::new() });
+        rows.push(Row { control: Some(slot), label: None, slot: Some(Slot { section: s, n, power }), depth: 1, summary: Vec::new(), notes: None });
         if let Some(prefix) = electra_pedal_prefix(&controls[slot].string_value) {
             with_prefix(&mut rows, prefix, &[], 2, "");
         }
@@ -542,7 +705,7 @@ fn electra_rows(controls: &[Control]) -> Vec<Row> {
     rows.push(Row::heading("Studio", None));
     for (name, prefix) in electra_studio_order(controls, &ix) {
         let power_id = format!("{prefix}power");
-        rows.push(Row { control: id(&power_id), label: Some(name.to_string()), slot: None, depth: 1, summary: Vec::new() });
+        rows.push(Row { control: id(&power_id), label: Some(name.to_string()), slot: None, depth: 1, summary: Vec::new(), notes: None });
         with_prefix(&mut rows, prefix, &[power_id.as_str()], 2, "Studio ");
     }
 
@@ -744,6 +907,73 @@ fn vocal_suite_summary(controls: &[Control]) -> String {
         return "Everything is off.".to_string();
     }
     parts.join(". ") + "."
+}
+
+// ------------------------------------------------------------------ Topline Vocal Tune
+
+/// Topline Vocal Tune as a tree. REAPER has the main correction controls; not the custom
+/// scale (bitmasks, see NoteSet), the MIDI settings or Live/Mixing mode.
+///   Correction              key, scale, speed, sustain, natural mode and amount
+///   Shift, On               (shift on/off) mix, pitch, formant, link
+///   Custom Scale, Off       (custom on/off) keyboard mode, then the two note lists:
+///     Allowed notes: C, D, E...   its 12 notes, "C, allowed" (Space toggles)
+///     Ignored notes: none         likewise
+///   MIDI                    input, latch, pitch wheel depth, octaves
+///   Settings                mode, key finder, reference pitch, power, tuning offset
+fn vocal_tune_rows(controls: &[Control]) -> Vec<Row> {
+    let ix = index(controls);
+    let id = |name: &str| ix.get(name).copied();
+    let mut rows = Vec::new();
+    let add = |rows: &mut Vec<Row>, ids: &[&str], depth: u8| {
+        for name in ids {
+            if let Some(&i) = ix.get(name) {
+                rows.push(Row::plain(i, depth));
+            }
+        }
+    };
+    rows.push(Row::heading("Correction", None));
+    add(&mut rows, &["key", "scale", "speed", "sustain", "natural_mode", "natural"], 1);
+
+    rows.push(Row::heading("Shift", id("shift_enable")));
+    add(&mut rows, &["shift_mix", "pitch_shift", "formant_shift", "formant_link"], 1);
+
+    rows.push(Row::heading("Custom Scale", id("custom")));
+    add(&mut rows, &["kb_mode"], 1);
+    for set in [NoteSet::Allowed, NoteSet::Ignored] {
+        if (0..=10).all(|k| id(&format!("{}{k:02}", set.prefix())).is_none()) {
+            continue;
+        }
+        rows.push(Row { depth: 1, notes: Some((set, None)), ..Row::heading(set.spoken(), None) });
+        for pc in 0..12u8 {
+            rows.push(Row { depth: 2, notes: Some((set, Some(pc))), ..Row::heading(NOTE_NAMES[pc as usize], None) });
+        }
+    }
+
+    rows.push(Row::heading("MIDI", None));
+    add(&mut rows, &["midi_input", "midi_latch", "pitch_wheel_depth", "octaves"], 1);
+
+    rows.push(Row::heading("Settings", None));
+    add(
+        &mut rows,
+        &["mode", "key_finder", "ref_pitch_in_hz", "ref_pitch", "power", "ua_standard_master_tuning_offset"],
+        1,
+    );
+    rows
+}
+
+/// E.g. "Key C, Chromatic, speed 40. Shift on. Custom scale off; allowed notes: all 12."
+fn vocal_tune_summary(controls: &[Control]) -> String {
+    let ix = index(controls);
+    let val = |id: &str| ix.get(id).map(|&i| controls[i].string_value.clone()).unwrap_or_default();
+    format!(
+        "Key {}, {}, speed {}. Shift {}. Custom scale {}; allowed notes: {}.",
+        val("key"),
+        val("scale"),
+        val("speed"),
+        val("shift_enable").to_lowercase(),
+        val("custom").to_lowercase(),
+        note_set_text(controls, NoteSet::Allowed)
+    )
 }
 
 // ------------------------------------------------------------------ Minimoog
@@ -1236,5 +1466,51 @@ mod tests {
             chain_summary(Plugin::VocalSuite, &controls),
             "Tune C Chromatic. Shift. Analog Solid State, Flat. Compression Focused. Gate. De-Esser. EQ Full Range, with Air. Modulation Chorus. Delay Studio Tape, 1/4. Reverb Plate. FX Duck."
         );
+    }
+
+    /// Topline Vocal Tune (captures/ws-030.json, crawled 2026-12-09): custom scale off, all
+    /// notes allowed (masks 4095), none ignored.
+    #[test]
+    fn vocal_tune_layout() {
+        assert_eq!(Plugin::from_id(VOCAL_TUNE), Some(Plugin::VocalTune));
+        let Some(controls) = crawl_controls("ws-030.json") else { return };
+        let rows = rows(Plugin::VocalTune, &controls, "");
+        let text: Vec<String> = rows.iter().map(|r| row_text(&controls, r)).collect();
+        println!("{} rows\n{}", rows.len(), chain_summary(Plugin::VocalTune, &controls));
+        for (r, t) in rows.iter().zip(&text) {
+            println!("{}{t}", "    ".repeat(r.depth as usize));
+        }
+        let tops: Vec<&str> = rows.iter().zip(&text).filter(|(r, _)| r.depth == 0).map(|(_, t)| t.as_str()).collect();
+        assert_eq!(tops, ["Correction", "Shift, On", "Custom Scale, Off", "MIDI", "Settings"]);
+        assert!(text.iter().any(|t| t == "Allowed notes: all 12"));
+        assert!(text.iter().any(|t| t == "Ignored notes: none"));
+        assert!(text.iter().any(|t| t == "C sharp, allowed"));
+        assert!(text.iter().any(|t| t == "C sharp, corrected"));
+        // The bitmasks themselves are not shown.
+        assert!(!text.iter().any(|t| t.starts_with("NoteAllowed") || t.starts_with("NoteBypass")));
+        // Every other control is in the tree.
+        let shown: std::collections::HashSet<usize> = rows.iter().filter_map(|r| r.control).collect();
+        assert_eq!(shown.len(), controls.len() - 22);
+        assert_eq!(
+            chain_summary(Plugin::VocalTune, &controls),
+            "Key C, Chromatic, speed 40. Shift on. Custom scale off; allowed notes: all 12."
+        );
+    }
+
+    #[test]
+    fn note_names_and_masks() {
+        // C major: C D E F G A B = bits 0 2 4 5 7 9 11.
+        let major = 0b1010_1011_0101;
+        assert_eq!(parse_notes("C D E F G A B"), Some(major));
+        assert_eq!(parse_notes("c, d, e, f, g, a, b"), Some(major));
+        assert_eq!(parse_notes("C# Eb"), Some(0b1010));
+        assert_eq!(parse_notes("all"), Some(0xFFF));
+        assert_eq!(parse_notes("none"), Some(0));
+        assert_eq!(parse_notes("H"), None);
+        let masks = note_masks(NoteSet::Allowed, major);
+        assert_eq!(masks.len(), 11);
+        assert_eq!(masks[3], ("note_allowed_03".to_string(), major as f64));
+        // The top octave holds only MIDI notes 120-127: 8 bits.
+        assert_eq!(masks[10], ("note_allowed_10".to_string(), (major & 0xFF) as f64));
     }
 }

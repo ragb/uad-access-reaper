@@ -42,6 +42,9 @@ enum Request {
     /// Set several choice controls at once (a Waterfall drawbar registration); `label` names
     /// the group in what is said ("Upper").
     SetChoices { ids: Vec<String>, values: Vec<String>, label: String },
+    /// Write Topline Vocal Tune's note bitmasks (control id, value); `note` is the pitch class
+    /// that was toggled (say its new state), or None (say the whole list).
+    SetNotes { set: crate::profile::NoteSet, masks: Vec<(String, f64)>, note: Option<u8> },
     LoadPreset { uid: String },
     SavePreset { name: String },
 }
@@ -84,6 +87,10 @@ impl Session {
 
     pub fn adjust(&self, id: &str, adj: Adjust, origin: Origin) {
         let _ = self.tx.send(Request::Adjust { id: id.to_string(), adj, origin });
+    }
+
+    pub fn set_notes(&self, set: crate::profile::NoteSet, masks: Vec<(String, f64)>, note: Option<u8>) {
+        let _ = self.tx.send(Request::SetNotes { set, masks, note });
     }
 
     pub fn set_choices(&self, ids: Vec<String>, values: Vec<String>, label: String) {
@@ -253,6 +260,13 @@ impl Worker {
                 for id in [&from, &to] {
                     self.discard_pushes(id);
                     self.discard_pushes(&format!("{id}_power"));
+                }
+                return ev;
+            }
+            Request::SetNotes { set, masks, note } => {
+                let ev = self.set_notes(set, &masks, note).unwrap_or_else(|e| Event::Failed(e.to_string()));
+                for (id, _) in &masks {
+                    self.discard_pushes(id);
                 }
                 return ev;
             }
@@ -499,6 +513,29 @@ impl Worker {
             .iter()
             .position(|c| c.id == id)
             .ok_or_else(|| uapw::Error(format!("unknown control {id}")))
+    }
+
+    /// Write note bitmasks that differ from the current ones, read them back, and say the
+    /// result: "C sharp, allowed", or "Allowed notes: C, D, E, F, G, A, B".
+    fn set_notes(&mut self, set: crate::profile::NoteSet, masks: &[(String, f64)], note: Option<u8>) -> uapw::Result<Event> {
+        let mut changed = Vec::new();
+        for (id, value) in masks {
+            let Ok(i) = self.find(id) else { continue };
+            if self.controls[i].real_value.as_f64() == Some(*value) {
+                continue;
+            }
+            self.set(i, "real_value", &Value::from(*value))?;
+            changed.push(self.controls[i].clone());
+        }
+        let message = match note {
+            Some(pc) => crate::profile::row_text(
+                &self.controls,
+                &crate::profile::note_row(set, pc),
+            ),
+            None => format!("{}: {}", set.spoken(), crate::profile::note_set_text(&self.controls, set)),
+        };
+        let message = if changed.is_empty() { format!("No change, {message}") } else { message };
+        Ok(Event::Moved { controls: changed, message, follow: String::new() })
     }
 
     /// Set each control to the choice named in `values`, read them all back, and say the
