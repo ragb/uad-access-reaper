@@ -1269,7 +1269,9 @@ fn polymax_summary(controls: &[Control]) -> String {
 /// Opal's modulation matrix: 16 slots, each mod<N>_<field>. None of these are REAPER
 /// parameters (nor the multi-segment envelopes); 453 of Opal's 534 controls are hidden.
 pub const OPAL_MOD_SLOTS: u8 = 16;
-const OPAL_MOD_FIELDS: [&str; 7] = ["source", "dest", "amt", "via", "via_amt", "offset", "mute"];
+/// The slot's fields, as in its Matrix row (UA's manual: Source, Amount, Offset, Mod Via, its Amount,
+/// Destination); Mute is the slot's own switch (the slot line), Enable and Order are kept inside.
+const OPAL_MOD_FIELDS: [&str; 7] = ["source", "amt", "offset", "via", "via_amt", "dest", "enable"];
 /// Each multi-segment envelope's own settings, then its segments up to End.
 const OPAL_MSEG_SETTINGS: [&str; 6] = ["gate_source", "sync", "speed", "loop", "end", "release"];
 const OPAL_SEG_FIELDS: [&str; 4] = ["rate", "level", "curve", "gate"];
@@ -1313,7 +1315,8 @@ pub fn special_depends_on(special: Special, id: &str) -> bool {
 /// "Segment 2: rate 1/8, level 12.00, curve -50, gate 50%".
 fn opal_segment_text(controls: &[Control], e: u8, s: u8) -> String {
     let v = |f: &str| opal_val(controls, &format!("multiseg{e}_s{s}_{f}"));
-    format!("Segment {s}: rate {}, level {}, curve {}, gate {}", v("rate"), v("level"), v("curve"), v("gate"))
+    // UA's manual calls the curve the segment's shape, and the gate its gate out.
+    format!("Segment {s}: rate {}, level {}, shape {}, gate {}", v("rate"), v("level"), v("curve"), v("gate"))
 }
 
 /// How many segments a multi-segment envelope uses (its End), 1 to 32.
@@ -1430,8 +1433,9 @@ fn opal_rows(controls: &[Control]) -> Vec<Row> {
 
     rows.push(Row::heading("Modulation", None));
     for n in 1..=OPAL_MOD_SLOTS {
-        let Some(enable) = id(&format!("mod{n}_enable")) else { continue };
-        rows.push(Row { special: Some(Special::ModSlot(n)), ..sub(&format!("Mod {n}"), Some(enable)) });
+        // The slot line switches Mute, as the Matrix row's Mute button does (manual).
+        let Some(mute) = id(&format!("mod{n}_mute")) else { continue };
+        rows.push(Row { special: Some(Special::ModSlot(n)), ..sub(&format!("Mod {n}"), Some(mute)) });
         let ids: Vec<String> = OPAL_MOD_FIELDS.iter().map(|f| format!("mod{n}_{f}")).collect();
         add(&mut rows, &ids.iter().map(String::as_str).collect::<Vec<_>>(), 2);
         add(&mut rows, &[&format!("mod{n}_order")], 2);
