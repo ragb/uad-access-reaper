@@ -442,9 +442,9 @@ pub fn row_text(controls: &[Control], row: &Row) -> String {
 
 // ------------------------------------------------------------------ note sets (Vocal Tune)
 
-/// Pitch classes as spoken (UA writes "C#/Db"; "C sharp" reads better).
+/// Pitch classes as Vocal Tune shows them, two characters at most (UA writes "C#/Db").
 pub const NOTE_NAMES: [&str; 12] =
-    ["C", "C sharp", "D", "D sharp", "E", "F", "F sharp", "G", "G sharp", "A", "A sharp", "B"];
+    ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 /// The octaves the plug-in's keyboard shows and edits (MIDI notes 36 to 95): a note's state
 /// is read from these.
@@ -1547,8 +1547,8 @@ mod tests {
         assert_eq!(tops, ["Correction", "Shift, On", "Custom Scale, Off", "MIDI", "Settings"]);
         assert!(text.iter().any(|t| t == "Allowed notes: all 12"));
         assert!(text.iter().any(|t| t == "Ignored notes: none"));
-        assert!(text.iter().any(|t| t == "C sharp, allowed"));
-        assert!(text.iter().any(|t| t == "C sharp, corrected"));
+        assert!(text.iter().any(|t| t == "C#, allowed"));
+        assert!(text.iter().any(|t| t == "C#, corrected"));
         // The bitmasks themselves are not shown.
         assert!(!text.iter().any(|t| t.starts_with("NoteAllowed") || t.starts_with("NoteBypass")));
         // Every other control is in the tree.

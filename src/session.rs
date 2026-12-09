@@ -527,7 +527,7 @@ impl Worker {
     }
 
     /// Write note bitmasks that differ from the current ones, read them back, and say the
-    /// result: "C sharp, allowed", or "Allowed notes: C, D, E, F, G, A, B".
+    /// result: "C#, allowed", or "Allowed notes: C, D, E, F, G, A, B".
     fn set_notes(&mut self, set: crate::profile::NoteSet, masks: &[(String, f64)], note: Option<u8>) -> uapw::Result<Event> {
         let mut changed = Vec::new();
         for (id, value) in masks {

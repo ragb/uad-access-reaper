@@ -241,15 +241,15 @@ REAPER exposes Vocal Tune's main correction controls. It can't reach the custom 
 1. **Correction:** key, scale, speed, sustain, natural mode and amount.
 2. **Shift:** says whether shift is on; Ctrl+Left and Ctrl+Right switch it. Inside are mix, pitch, formant and formant link.
 3. **Custom Scale:** says whether the custom scale is on; Ctrl+Left and Ctrl+Right switch it. Inside are Keyboard Mode and the two note lists:
-    - **Allowed notes:** the notes the correction may move to. The list says its notes, for example "Allowed notes: C, D, E, F, G, A, B", or "all 12" or "none". Inside are the 12 notes, each saying "allowed" or "not allowed".
+    - **Allowed notes:** the notes the correction may move to. The list says its notes, for example "Allowed notes: C, D, E, F, G, A, B", or "all 12" or "none". Inside are the 12 notes, named as UA writes them (C, C#, D, D# and so on), each saying "allowed" or "not allowed".
     - **Ignored notes:** the notes left uncorrected (UA's "Ignore Note" keyboard mode). Each note says "ignored" or "corrected".
 4. **MIDI:** MIDI input (Off, Repitch or Define Scale), latch, pitch wheel depth and octaves.
 5. **Settings:** Live or Mixing mode, key finder, the reference pitch, power and the tuning offset.
 
 Editing the custom scale:
 
-- On a note: Space toggles it, Ctrl+Right puts it in the list, Ctrl+Left takes it out. The change applies to that note in every octave, and you hear the result, for example "F sharp, not allowed".
-- On a list (Allowed notes or Ignored notes): tab to "Type a value", type the notes and press Enter, for example `C D E F G A B`. Sharps and flats can be typed as words or symbols: `C sharp` or `C#`, `D flat` or `Db`. `all` or `none` set every note. Typing replaces the whole list, so to add a single note to the current scale, toggle it in the list instead. You hear the new list.
+- On a note: Space toggles it, Ctrl+Right puts it in the list, Ctrl+Left takes it out. The change applies to that note in every octave, and you hear the result, for example "F#, not allowed".
+- On a list (Allowed notes or Ignored notes): tab to "Type a value", type the notes and press Enter, for example `C D E F G A B`. Sharps and flats can be typed as symbols or words: `C#` or `C sharp`, `Db` or `D flat`. `all` or `none` set every note. Typing replaces the whole list, so to add a single note to the current scale, toggle it in the list instead. You hear the new list.
 - The custom scale only takes effect when Custom Scale is on.
 - If you edited single octaves in UA's window, a note can differ between octaves; it then says "in some octaves", and the list names those notes separately. Changing that note from UAD Access sets it the same in every octave.
 
