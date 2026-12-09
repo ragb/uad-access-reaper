@@ -289,7 +289,7 @@ Ctrl+Shift+C speaks a short summary of each: for Ravel the volume, tone, dynamic
 REAPER sees only 81 of Opal's 534 controls. Hidden are its modulation matrix, its two multi-segment envelopes, the gate sources and triggers, the oscillator wavetables, the filter routing, the effect types and the voice settings. The branches, as on Opal's panel:
 
 1. **Voice:** polyphony, priority, trigger modes, glide, pitch-bend and vibrato range, tuning.
-2. **Macros:** the four macros and their names, and the mod wheel and its name.
+2. **Macros:** the four macros and their names, and the mod wheel and its name. To rename one, select its name, tab to "Type a value", type the new name and press Enter.
 3. **Oscillator 1**, **Oscillator 2** and **Oscillator 3:** wavetable (Wavenum), shape, coarse and fine tune, keytrack, ensemble, and each one's extra: FM amount, AM amount and sync, or sub-oscillator.
 4. **Mixer:** each oscillator's volume and which filter it goes to, and the noise.
 5. **Filters:** the routing (series or parallel), then **Filter 1** and **Filter 2**, each with mode, slope, cutoff, resonance, envelope, LFO, key and velocity amounts.
