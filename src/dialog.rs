@@ -652,7 +652,7 @@ impl Dialog {
         if let Some((set, None)) = self.selected_row().and_then(|r| r.notes) {
             match profile::parse_notes(&text) {
                 Some(pcs) => self.session.set_notes(set, profile::note_masks(set, pcs), None),
-                None => host::speak("Type note names, for example C D E F G A B, or C sharp as C#, or all, or none."),
+                None => host::speak("Type note names, for example C D E F G A B. Sharps and flats: C sharp, C#, D flat or Db. Or all, or none."),
             }
             return;
         }

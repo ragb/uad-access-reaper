@@ -233,7 +233,7 @@ REAPER exposes Vocal Tune's main correction controls. It can't reach the custom 
 Editing the custom scale:
 
 - On a note: Space toggles it, Ctrl+Right puts it in the list, Ctrl+Left takes it out. The change applies to that note in every octave, and you hear the result, for example "F sharp, not allowed".
-- On a list (Allowed notes or Ignored notes): tab to "Type a value", type the notes and press Enter, for example `C D E F G A B`. Sharps and flats work as `C#` or `Db`, and `all` or `none` set every note. You hear the new list.
+- On a list (Allowed notes or Ignored notes): tab to "Type a value", type the notes and press Enter, for example `C D E F G A B`. Sharps and flats can be typed as words or symbols: `C sharp` or `C#`, `D flat` or `Db`. `all` or `none` set every note. Typing replaces the whole list, so to add a single note to the current scale, toggle it in the list instead. You hear the new list.
 - The custom scale only takes effect when Custom Scale is on.
 - If you edited single octaves in UA's window, a note can differ between octaves; it then says "in some octaves", and the list names those notes separately. Changing that note from UAD Access sets it the same in every octave.
 

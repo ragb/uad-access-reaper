@@ -478,7 +478,20 @@ pub fn parse_notes(text: &str) -> Option<u16> {
     }
     let mut mask = 0u16;
     let mut any = false;
+    // The last note named, so a following "sharp" or "flat" word can change it: "C sharp"
+    // (as the tree says it), "D flat".
+    // (pitch class, whether that word added it: "C C sharp" keeps the first C).
+    let mut last: Option<(i32, bool)> = None;
     for word in t.split(|c: char| c.is_whitespace() || c == ',' || c == '/').filter(|w| !w.is_empty()) {
+        if let ("sharp" | "flat", Some((pc, added))) = (word, last) {
+            if added {
+                mask &= !(1 << pc);
+            }
+            let pc = (pc + if word == "sharp" { 1 } else { -1 }).rem_euclid(12);
+            mask |= 1 << pc;
+            last = None;
+            continue;
+        }
         let mut chars = word.chars();
         let base: i32 = match chars.next()? {
             'c' => 0,
@@ -496,7 +509,11 @@ pub fn parse_notes(text: &str) -> Option<u16> {
             "b" | "flat" => -1,
             _ => return None,
         };
-        mask |= 1 << (base + shift).rem_euclid(12);
+        let pc = (base + shift).rem_euclid(12);
+        let added = mask & (1 << pc) == 0;
+        mask |= 1 << pc;
+        // Only a plain note can take a following "sharp" or "flat".
+        last = (shift == 0).then_some((pc, added));
         any = true;
     }
     any.then_some(mask)
@@ -1507,6 +1524,11 @@ mod tests {
         assert_eq!(parse_notes("all"), Some(0xFFF));
         assert_eq!(parse_notes("none"), Some(0));
         assert_eq!(parse_notes("H"), None);
+        // As the tree says them.
+        assert_eq!(parse_notes("C sharp"), Some(0b10));
+        assert_eq!(parse_notes("D flat"), Some(0b10));
+        assert_eq!(parse_notes("C, C sharp, E"), Some(0b1_0011));
+        assert_eq!(parse_notes("sharp"), None);
         let masks = note_masks(NoteSet::Allowed, major);
         assert_eq!(masks.len(), 11);
         assert_eq!(masks[3], ("note_allowed_03".to_string(), major as f64));
