@@ -23,7 +23,7 @@ Simpler UA plug-ins (compressors, EQs, preamps, single amps) aren't planned: REA
 
 On a track with several supported plug-ins, the actions show a menu to choose one, as OSARA's FX parameters command does.
 
-**Status: alpha (0.0.3-alpha).** It works for its developer; expect rough edges and changes. Bug reports are welcome in the Issues.
+**Status: alpha (0.0.4-alpha).** It works for its developer; expect rough edges and changes. Bug reports are welcome in the Issues.
 
 **This is an independent project. It is not affiliated with, endorsed by or supported by Universal Audio.** Universal Audio, UAD and the plug-in names used here are trademarks of their owners.
 
