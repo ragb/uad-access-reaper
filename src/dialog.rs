@@ -57,7 +57,7 @@ const ID_SLOT_ASSIGN: i32 = 134;
 const ID_SLOT_CLEAR: i32 = 135;
 const WM_APP_SLOTS: u32 = WM_APP + 5;
 const WM_APP_CLOSE_SLOTS: u32 = WM_APP + 6;
-/// The Multi-Seg editor window (Opal): a grid of segments plus its settings.
+/// The step grid editor window (Opal's Multi-Segs, Anthem's sequencer): a grid plus its settings.
 const ID_MSEG_LIST: i32 = 140;
 const ID_MSEG_SETTINGS: i32 = 141;
 const ID_MSEG_VALUE: i32 = 142;
@@ -66,7 +66,9 @@ const ID_MSEG_END: i32 = 144;
 const ID_MSEG_COPY: i32 = 145;
 const ID_MSEG_TEMPLATE: i32 = 146;
 const ID_MSEG_SUMMARY: i32 = 147;
-/// wParam: Multi-Seg (1 or 2) * 100 + segment to select (0 = first).
+const ID_MSEG_COPY_ROW: i32 = 148;
+const ID_MSEG_PASTE_ROW: i32 = 149;
+/// wParam: the grid (profile::Grid::code) * 100 + row to select (0 = first).
 const WM_APP_MSEG: u32 = WM_APP + 7;
 const WM_APP_CLOSE_MSEG: u32 = WM_APP + 8;
 /// Wait this long after the last preset selection before loading it.
@@ -75,7 +77,7 @@ const PRESET_DELAY: std::time::Duration = std::time::Duration::from_millis(400);
 const WM_APP_CLOSE: u32 = WM_APP + 1;
 const SLIDER_MAX: i32 = 1000;
 
-/// State of the Multi-Seg editor window.
+/// State of the step grid editor window.
 #[derive(Default)]
 struct Mseg {
     win: HWND,
@@ -85,15 +87,17 @@ struct Mseg {
     /// The Multi-Seg's own settings, another list view.
     settings: HWND,
     value: HWND,
-    /// Which Multi-Seg (1 or 2).
-    e: u8,
-    /// The current column (profile::MSEG_COLS).
+    /// What it edits.
+    grid: profile::Grid,
+    /// The current column (grid.cols()).
     col: usize,
     /// Whether the settings list, rather than the segments, was used last (for Type a value).
     in_settings: bool,
     /// The selected row of each list (to bring a row up to date when the selection moves).
     sel: Option<usize>,
     settings_sel: Option<usize>,
+    /// A copied row (Ctrl+C, Copy step): its grid and each column's real value.
+    clip: Option<(profile::Grid, Vec<serde_json::Value>)>,
 }
 
 struct Dialog {
@@ -824,10 +828,10 @@ impl Dialog {
         let Some(i) = self.controls.iter().position(|c| c.id == control.id) else { return false };
         let structural = profile::is_structural(self.plugin, &control.id)
             && self.controls[i].string_value != control.string_value;
-        let mseg = self.mseg_open() && profile::mseg_of(&control.id) == Some(self.mseg.e);
+        let mseg = self.mseg_open() && self.mseg.grid.owns(&control.id);
         self.controls[i] = control;
         if mseg {
-            self.mseg_refresh(true);
+            self.mseg_refresh();
         }
         if Some(i) == self.current {
             self.show_value(announce);
@@ -849,7 +853,7 @@ impl Dialog {
                 // new value, as OSARA does for envelope points.
                 Event::Result { control, message, origin }
                     if self.mseg_open()
-                        && profile::mseg_of(&control.id) == Some(self.mseg.e)
+                        && self.mseg.grid.owns(&control.id)
                         && (origin == Origin::Editor || origin == Origin::Typed) =>
                 {
                     let id = control.id.clone();
@@ -896,7 +900,7 @@ impl Dialog {
                     // An automation slot may have changed.
                     self.fill_slot_list(None);
                     // A template or copy changes the whole Multi-Seg: refresh every row.
-                    self.mseg_refresh(true);
+                    self.mseg_refresh();
                     // Follow the effect to its new slot.
                     if let Some(i) = self.controls.iter().position(|c| c.id == follow) {
                         self.current = Some(i);
@@ -1224,23 +1228,25 @@ impl Dialog {
         None
     }
 
-    // -------------------------------------------------------------- the Multi-Seg editor (Opal)
+    // -------------------------------------------------------------- the step grid editor
     //
+    // Opal's Multi-Segs and Anthem's sequencer (profile::Grid):
     //   Settings        "Gate Source, FREE", ... (Ctrl+Up/Down change the selected one)
-    //   Segments        a grid: rows are segments, Left/Right choose the column (Rate, Level,
-    //                   Shape, Gate); a row reads the current column first: "Segment 2 of 4,
-    //                   level 24 semitones, two octaves; rate 1/8, shape 50, gate 50%".
-    //                   Ctrl+Up/Down change the current cell (Shift: bigger steps), F2 types.
+    //   Segments/Steps  a grid: rows are segments or steps, Left/Right choose the column; a row
+    //                   reads the current column first. Ctrl+Up/Down change the current cell
+    //                   (Shift: bigger steps), F2 types, Ctrl+C/Ctrl+V copy and paste a row,
+    //                   Space switches a sequencer step on or off.
     //   Type a value    Enter applies it to the current cell (or setting)
-    //   Set for all segments, End here, Copy to Multi-Seg 2, Load template, Summary, Close
+    //   Set for all, End here / Length here, Copy to Multi-Seg 2 and Load template (Opal),
+    //   Copy step and Paste step (Anthem), Summary, Close
 
     fn mseg_open(&self) -> bool {
         !self.mseg.win.is_invalid() && unsafe { IsWindow(self.mseg.win).as_bool() }
     }
 
-    fn open_mseg(&mut self, e: u8, select: usize) -> windows::core::Result<()> {
+    fn open_mseg(&mut self, grid: profile::Grid, select: usize) -> windows::core::Result<()> {
         if self.mseg_open() {
-            if self.mseg.e == e {
+            if self.mseg.grid == grid {
                 self.mseg_select(select);
                 unsafe {
                     let _ = SetForegroundWindow(self.mseg.win);
@@ -1250,9 +1256,11 @@ impl Dialog {
             }
             self.close_mseg();
         }
+        let item = grid.item();
+        let seq = grid == profile::Grid::Seq;
         unsafe {
             let class = register_class()?;
-            let title = wide(&format!("Multi-Seg {e} editor: {} - UAD Access", self.target.describe()));
+            let title = wide(&format!("{} editor: {} - UAD Access", grid.title(), self.target.describe()));
             let win = CreateWindowExW(
                 WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT,
                 class,
@@ -1274,7 +1282,8 @@ impl Dialog {
                 | WINDOW_STYLE(LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS);
             child(win, w!("STATIC"), "S&ettings:", ss, none, -1, (10, 8, 480, 18))?;
             self.mseg.settings = child(win, w!("SysListView32"), "", lv_style, WS_EX_CLIENTEDGE, ID_MSEG_SETTINGS, (10, 28, 485, 110))?;
-            child(win, w!("STATIC"), "Se&gments (Left and Right choose the column):", ss, none, -1, (10, 146, 480, 18))?;
+            let label = if seq { "Ste&ps (Left and Right choose the column):" } else { "Se&gments (Left and Right choose the column):" };
+            child(win, w!("STATIC"), label, ss, none, -1, (10, 146, 480, 18))?;
             self.mseg.list = child(win, w!("SysListView32"), "", lv_style, WS_EX_CLIENTEDGE, ID_MSEG_LIST, (10, 166, 485, 230))?;
             for lv in [self.mseg.settings, self.mseg.list] {
                 let col = LVCOLUMNW { mask: LVCF_WIDTH, cx: 460, ..Default::default() };
@@ -1292,15 +1301,24 @@ impl Dialog {
                 (110, 404, 200, 22),
             )?;
             let button = WS_TABSTOP | WINDOW_STYLE(BS_PUSHBUTTON as u32);
-            let other = 3 - e;
-            child(win, w!("BUTTON"), "Set for &all segments", button, none, ID_MSEG_ALL, (10, 440, 155, 26))?;
-            child(win, w!("BUTTON"), "E&nd here", button, none, ID_MSEG_END, (172, 440, 90, 26))?;
-            child(win, w!("BUTTON"), &format!("&Copy to Multi-Seg {other}"), button, none, ID_MSEG_COPY, (269, 440, 160, 26))?;
-            child(win, w!("BUTTON"), "&Load template...", button, none, ID_MSEG_TEMPLATE, (10, 476, 155, 26))?;
+            let all = if seq { "Set for &all steps" } else { "Set for &all segments" };
+            child(win, w!("BUTTON"), all, button, none, ID_MSEG_ALL, (10, 440, 155, 26))?;
+            child(win, w!("BUTTON"), if seq { "Le&ngth here" } else { "E&nd here" }, button, none, ID_MSEG_END, (172, 440, 90, 26))?;
+            match grid.other() {
+                Some(other) => {
+                    child(win, w!("BUTTON"), &format!("&Copy to {}", other.title()), button, none, ID_MSEG_COPY, (269, 440, 160, 26))?;
+                    child(win, w!("BUTTON"), "&Load template...", button, none, ID_MSEG_TEMPLATE, (10, 476, 155, 26))?;
+                }
+                None => {
+                    child(win, w!("BUTTON"), &format!("&Copy {}", item.to_lowercase()), button, none, ID_MSEG_COPY_ROW, (269, 440, 110, 26))?;
+                    child(win, w!("BUTTON"), &format!("&Paste {}", item.to_lowercase()), button, none, ID_MSEG_PASTE_ROW, (10, 476, 155, 26))?;
+                }
+            }
             child(win, w!("BUTTON"), "S&ummary", button, none, ID_MSEG_SUMMARY, (172, 476, 90, 26))?;
             child(win, w!("BUTTON"), "Close", button, none, IDCANCEL.0, (405, 476, 90, 26))?;
             self.mseg.win = win;
-            self.mseg.e = e;
+            self.mseg.grid = grid;
+            self.mseg.col = if seq { 1 } else { 0 }; // Anthem: Note first
             self.mseg.in_settings = false;
             self.mseg.sel = None;
             self.mseg.settings_sel = None;
@@ -1323,18 +1341,6 @@ impl Dialog {
         unsafe {
             let _ = SetForegroundWindow(self.hwnd);
             let _ = SetFocus(self.list);
-        }
-    }
-
-    /// A settings row: "Gate Source, FREE".
-    fn mseg_setting_text(&self, field: &str) -> String {
-        let id = profile::mseg_setting_id(self.mseg.e, field);
-        match self.controls.iter().find(|c| c.id == id) {
-            Some(c) => {
-                let name = c.name.split_once(' ').map(|(_, n)| n).unwrap_or(&c.name);
-                format!("{name}, {}", c.string_value)
-            }
-            None => field.to_string(),
         }
     }
 
@@ -1370,16 +1376,16 @@ impl Dialog {
 
     /// Fill both lists from scratch.
     fn mseg_fill(&mut self) {
-        let e = self.mseg.e;
+        let g = self.mseg.grid;
         unsafe {
             SendMessageW(self.mseg.settings, LVM_DELETEALLITEMS, WPARAM(0), LPARAM(0));
             SendMessageW(self.mseg.list, LVM_DELETEALLITEMS, WPARAM(0), LPARAM(0));
         }
-        for (i, f) in profile::OPAL_MSEG_SETTINGS.iter().enumerate() {
-            Self::lv_insert(self.mseg.settings, i, &self.mseg_setting_text(f));
+        for (i, id) in g.settings().iter().enumerate() {
+            Self::lv_insert(self.mseg.settings, i, &g.setting_text(&self.controls, id));
         }
-        for s in 1..=profile::OPAL_MAX_SEGS {
-            Self::lv_insert(self.mseg.list, s as usize - 1, &profile::mseg_row_text(&self.controls, e, s, self.mseg.col));
+        for r in 1..=g.rows() {
+            Self::lv_insert(self.mseg.list, r as usize - 1, &g.row_text(&self.controls, r, self.mseg.col));
         }
     }
 
@@ -1392,121 +1398,155 @@ impl Dialog {
         }
     }
 
-    /// Refresh every row's text, the current rows included (`all`; always used, so the row
-    /// you're on updates as soon as its value changes).
-    fn mseg_refresh(&mut self, all: bool) {
+    /// Refresh every row's text, the current rows included, so the row you're on updates as
+    /// soon as its value changes.
+    fn mseg_refresh(&mut self) {
         if !self.mseg_open() {
             return;
         }
-        let e = self.mseg.e;
-        for s in 1..=profile::OPAL_MAX_SEGS {
-            let i = s as usize - 1;
-            if all || self.mseg.sel != Some(i) {
-                Self::lv_set_text(self.mseg.list, i, &profile::mseg_row_text(&self.controls, e, s, self.mseg.col));
-            }
+        let g = self.mseg.grid;
+        for r in 1..=g.rows() {
+            Self::lv_set_text(self.mseg.list, r as usize - 1, &g.row_text(&self.controls, r, self.mseg.col));
         }
-        for (i, f) in profile::OPAL_MSEG_SETTINGS.iter().enumerate() {
-            if all || self.mseg.settings_sel != Some(i) {
-                Self::lv_set_text(self.mseg.settings, i, &self.mseg_setting_text(f));
-            }
+        for (i, id) in g.settings().iter().enumerate() {
+            Self::lv_set_text(self.mseg.settings, i, &g.setting_text(&self.controls, id));
         }
     }
 
-    /// A list's selection moved: bring the row just left up to date.
+    /// A list's selection moved: remember which list is in use.
     fn mseg_selection_changed(&mut self, settings: bool) {
-        let e = self.mseg.e;
         if settings {
-            let now = Self::lv_selected(self.mseg.settings);
-            if let Some(old) = self.mseg.settings_sel.filter(|&o| Some(o) != now) {
-                if let Some(f) = profile::OPAL_MSEG_SETTINGS.get(old) {
-                    Self::lv_set_text(self.mseg.settings, old, &self.mseg_setting_text(f));
-                }
-            }
-            self.mseg.settings_sel = now;
+            self.mseg.settings_sel = Self::lv_selected(self.mseg.settings);
             self.mseg.in_settings = true;
         } else {
-            let now = Self::lv_selected(self.mseg.list);
-            if let Some(old) = self.mseg.sel.filter(|&o| Some(o) != now) {
-                Self::lv_set_text(self.mseg.list, old, &profile::mseg_row_text(&self.controls, e, old as u8 + 1, self.mseg.col));
-            }
-            self.mseg.sel = now;
+            self.mseg.sel = Self::lv_selected(self.mseg.list);
             self.mseg.in_settings = false;
         }
     }
 
+    /// The selected row's number (1-based).
+    fn mseg_row(&self) -> Option<u8> {
+        Self::lv_selected(self.mseg.list).map(|i| i as u8 + 1)
+    }
+
     /// The control the keys act on: the current cell, or the selected setting.
     fn mseg_target(&self, settings: bool) -> Option<String> {
+        let g = self.mseg.grid;
         if settings {
             let i = Self::lv_selected(self.mseg.settings)?;
-            Some(profile::mseg_setting_id(self.mseg.e, profile::OPAL_MSEG_SETTINGS.get(i)?))
+            g.settings().get(i).cloned()
         } else {
-            let s = Self::lv_selected(self.mseg.list)? as u8 + 1;
-            Some(profile::mseg_cell_id(self.mseg.e, s, self.mseg.col))
+            Some(g.cell_id(self.mseg_row()?, self.mseg.col))
         }
     }
 
     /// Left/Right in the grid: another column. Says the column and its value.
     fn mseg_column(&mut self, d: i32) -> String {
-        let n = profile::MSEG_COLS.len() as i32;
+        let g = self.mseg.grid;
+        let n = g.cols().len() as i32;
         self.mseg.col = (self.mseg.col as i32 + d).rem_euclid(n) as usize;
-        // Every row now reads the new column first, the current one included.
-        self.mseg_refresh(true);
-        let s = Self::lv_selected(self.mseg.list).map_or(1, |i| i as u8 + 1);
-        format!("{}, {}", profile::MSEG_COLS[self.mseg.col].1, profile::mseg_cell_text(&self.controls, self.mseg.e, s, self.mseg.col))
+        // Every row now reads the new column first.
+        self.mseg_refresh();
+        let r = self.mseg_row().unwrap_or(1);
+        format!("{}, {}", g.cols()[self.mseg.col].1, g.cell_text(&self.controls, r, self.mseg.col))
     }
 
-    /// What to say for a changed control of this Multi-Seg: the cell's value, or the setting.
+    /// What to say for a changed control of this grid: the cell's value, or the setting.
     fn mseg_speech(&self, id: &str) -> Option<String> {
-        let e = self.mseg.e;
-        for s in 1..=profile::OPAL_MAX_SEGS {
-            for col in 0..profile::MSEG_COLS.len() {
-                if profile::mseg_cell_id(e, s, col) == id {
-                    return Some(profile::mseg_cell_text(&self.controls, e, s, col));
+        let g = self.mseg.grid;
+        for r in 1..=g.rows() {
+            for col in 0..g.cols().len() {
+                if g.cell_id(r, col) == id {
+                    return Some(g.cell_text(&self.controls, r, col));
                 }
             }
         }
-        profile::OPAL_MSEG_SETTINGS
-            .iter()
-            .find(|f| profile::mseg_setting_id(e, f) == id)
-            .map(|f| self.mseg_setting_text(f))
+        g.settings().iter().find(|s| *s == id).map(|s| g.setting_text(&self.controls, s))
     }
 
-    /// Set the current column of every segment in use to the current cell's value.
+    /// Set the current column of every row in use to the current cell's value.
     fn mseg_set_all(&mut self) -> String {
-        let e = self.mseg.e;
-        let Some(s) = Self::lv_selected(self.mseg.list).map(|i| i as u8 + 1) else { return "Select a segment first.".into() };
+        let g = self.mseg.grid;
+        let item = g.item().to_lowercase();
+        let Some(r) = self.mseg_row() else { return format!("Select a {item} first.") };
         let col = self.mseg.col;
-        let Some(src) = self.controls.iter().find(|c| c.id == profile::mseg_cell_id(e, s, col)) else { return String::new() };
+        let Some(src) = self.controls.iter().find(|c| c.id == g.cell_id(r, col)) else { return String::new() };
         let value = src.real_value.clone();
-        let end = profile::opal_segments_used(&self.controls, e);
-        let pairs = (1..=end).map(|t| (profile::mseg_cell_id(e, t, col), value.clone())).collect();
-        let what = format!("{} {}", profile::MSEG_COLS[col].1, profile::mseg_cell_text(&self.controls, e, s, col));
-        self.session.set_real(pairs, format!("{what} set on segments 1 to {end}"));
+        let end = g.length(&self.controls, col);
+        let pairs = (1..=end).map(|t| (g.cell_id(t, col), value.clone())).collect();
+        let what = format!("{} {}", g.cols()[col].1, g.cell_text(&self.controls, r, col));
+        self.session.set_real(pairs, format!("{what} set on {item}s 1 to {end}"));
         String::new()
     }
 
+    /// End here (Opal) / Length here (Anthem: the current column's lane, or all when linked).
     fn mseg_end_here(&mut self) -> String {
-        let Some(s) = Self::lv_selected(self.mseg.list).map(|i| i + 1) else { return "Select a segment first.".into() };
-        self.session.typed(&profile::mseg_setting_id(self.mseg.e, "end"), s.to_string());
+        let g = self.mseg.grid;
+        let Some(r) = self.mseg_row() else { return format!("Select a {} first.", g.item().to_lowercase()) };
+        let ids = g.length_ids(&self.controls, self.mseg.col);
+        if let [id] = ids.as_slice() {
+            self.session.typed(id, r.to_string());
+        } else {
+            let pairs = ids.into_iter().map(|id| (id, serde_json::Value::from(r))).collect();
+            self.session.set_real(pairs, format!("Length {r} steps"));
+        }
         String::new()
     }
 
     /// Copy this Multi-Seg (settings and all 32 segments) into the other one.
     fn mseg_copy(&mut self) -> String {
-        let (e, other) = (self.mseg.e, 3 - self.mseg.e);
+        let (profile::Grid::Mseg(e), Some(other)) = (self.mseg.grid, self.mseg.grid.other()) else { return String::new() };
+        let profile::Grid::Mseg(o) = other else { return String::new() };
         let mut pairs = Vec::new();
         for c in &self.controls {
             if profile::mseg_of(&c.id) == Some(e) {
-                let target = format!("multiseg{other}{}", &c.id[format!("multiseg{e}").len()..]);
+                let target = format!("multiseg{o}{}", &c.id[format!("multiseg{e}").len()..]);
                 pairs.push((target, c.real_value.clone()));
             }
         }
-        self.session.set_real(pairs, format!("Multi-Seg {e} copied to Multi-Seg {other}"));
+        self.session.set_real(pairs, format!("Multi-Seg {e} copied to Multi-Seg {o}"));
         String::new()
+    }
+
+    /// Ctrl+C / Copy step: remember the selected row's values.
+    fn mseg_copy_row(&mut self) -> String {
+        let g = self.mseg.grid;
+        let Some(r) = self.mseg_row() else { return String::new() };
+        let values = (0..g.cols().len())
+            .map(|c| self.controls.iter().find(|x| x.id == g.cell_id(r, c)).map(|x| x.real_value.clone()).unwrap_or_default())
+            .collect();
+        self.mseg.clip = Some((g, values));
+        format!("{} {r} copied", g.item())
+    }
+
+    /// Ctrl+V / Paste step: give the selected row the copied values.
+    fn mseg_paste_row(&mut self) -> String {
+        let g = self.mseg.grid;
+        let Some(r) = self.mseg_row() else { return String::new() };
+        let Some((from, values)) = self.mseg.clip.clone() else { return format!("Nothing copied: copy a {} first.", g.item().to_lowercase()) };
+        if from != g && std::mem::discriminant(&from) != std::mem::discriminant(&g) {
+            return format!("Nothing copied: copy a {} first.", g.item().to_lowercase());
+        }
+        let pairs = values.into_iter().enumerate().filter(|(_, v)| !v.is_null()).map(|(c, v)| (g.cell_id(r, c), v)).collect();
+        self.session.set_real(pairs, format!("Pasted into {} {r}", g.item().to_lowercase()));
+        String::new()
+    }
+
+    /// Space on a sequencer step: switch it on or off.
+    fn mseg_toggle_step(&mut self) {
+        let g = self.mseg.grid;
+        if g != profile::Grid::Seq {
+            return;
+        }
+        let Some(r) = self.mseg_row() else { return };
+        let id = g.cell_id(r, 0);
+        let on = self.controls.iter().any(|c| c.id == id && c.string_value == "ON");
+        self.session.typed(&id, if on { "OFF" } else { "ON" }.into());
     }
 
     /// The templates from Opal's page code, in a menu; load the chosen one.
     fn mseg_template(&mut self) -> String {
+        let profile::Grid::Mseg(e) = self.mseg.grid else { return String::new() };
         let Some(bundle) = crate::catalog::bundle_for(&self.info.plugin_id) else {
             return "Could not find Opal's page code for the templates.".into();
         };
@@ -1525,7 +1565,6 @@ impl Dialog {
             c
         };
         let Some((name, values)) = choice.checked_sub(1).and_then(|i| templates.get(i)) else { return String::new() };
-        let e = self.mseg.e;
         let pairs = values.iter().map(|(suffix, v)| (format!("multiseg{e}{suffix}"), v.clone())).collect();
         self.session.set_real(pairs, format!("Template {name} loaded into Multi-Seg {e}"));
         String::new()
@@ -1715,18 +1754,17 @@ impl Dialog {
     /// options (amp, cab), or on any choice UA describes. Returns false if there is nothing to pick here.
     fn open_picker(&mut self) -> windows::core::Result<bool> {
         let Some(row) = self.selected_row().cloned() else { return Ok(false) };
-        // Opal: Enter on "Multi-Seg 1/2" or one of its segments opens the Multi-Seg editor.
-        if self.plugin == profile::Plugin::Opal {
-            let target = match (row.special, row.label.as_deref()) {
-                (Some(profile::Special::Mseg(e)), _) => Some((e, 0)),
-                _ => None,
-            };
-            if let Some((e, select)) = target {
-                unsafe {
-                    let _ = PostMessageW(self.hwnd, WM_APP_MSEG, WPARAM(e as usize * 100 + select), LPARAM(0));
-                }
-                return Ok(true);
+        // Enter on Opal's "Multi-Seg 1/2" or Anthem's "Sequencer" opens the step grid editor.
+        let grid = match row.special {
+            Some(profile::Special::Mseg(e)) => Some(profile::Grid::Mseg(e)),
+            Some(profile::Special::Seq) => Some(profile::Grid::Seq),
+            _ => None,
+        };
+        if let Some(grid) = grid {
+            unsafe {
+                let _ = PostMessageW(self.hwnd, WM_APP_MSEG, WPARAM(grid.code() * 100), LPARAM(0));
             }
+            return Ok(true);
         }
         let Some(ci) = row.control else { return Ok(false) };
         let c = self.controls[ci].clone();
@@ -1991,13 +2029,15 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         host::speak(&say);
                     }
                 }
-                (ID_MSEG_ALL | ID_MSEG_END | ID_MSEG_COPY | ID_MSEG_TEMPLATE | ID_MSEG_SUMMARY, BN_CLICKED) => {
+                (ID_MSEG_ALL | ID_MSEG_END | ID_MSEG_COPY | ID_MSEG_TEMPLATE | ID_MSEG_SUMMARY | ID_MSEG_COPY_ROW | ID_MSEG_PASTE_ROW, BN_CLICKED) => {
                     let say = with_dialog(|d| match id {
                         ID_MSEG_ALL => d.mseg_set_all(),
                         ID_MSEG_END => d.mseg_end_here(),
                         ID_MSEG_COPY => d.mseg_copy(),
                         ID_MSEG_TEMPLATE => d.mseg_template(),
-                        _ => profile::mseg_summary(&d.controls, d.mseg.e),
+                        ID_MSEG_COPY_ROW => d.mseg_copy_row(),
+                        ID_MSEG_PASTE_ROW => d.mseg_paste_row(),
+                        _ => d.mseg.grid.summary(&d.controls),
                     });
                     if let Some(say) = say.filter(|s| !s.is_empty()) {
                         host::speak(&say);
@@ -2107,9 +2147,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             LRESULT(0)
         }
         WM_APP_MSEG => {
-            let (e, select) = ((wparam.0 / 100) as u8, wparam.0 % 100);
-            if let Some(Err(err)) = with_dialog(|d| d.open_mseg(e, select)) {
-                host::speak(&format!("Could not open the Multi-Seg editor: {err}"));
+            let (grid, select) = (profile::Grid::from_code(wparam.0 / 100), wparam.0 % 100);
+            if let Some(grid) = grid {
+                if let Some(Err(err)) = with_dialog(|d| d.open_mseg(grid, select)) {
+                    host::speak(&format!("Could not open the {} editor: {err}", grid.title()));
+                }
             }
             LRESULT(0)
         }
@@ -2275,10 +2317,20 @@ pub fn translate_accel(msg: &MSG) -> i32 {
                     d.mseg_edit();
                     return 1;
                 }
+                // Ctrl+C / Ctrl+V in the grid: copy and paste a row.
+                if ctrl && !shift && !settings && (vk == b'C' as u16 || vk == b'V' as u16) {
+                    let say = if vk == b'C' as u16 { d.mseg_copy_row() } else { d.mseg_paste_row() };
+                    return if say.is_empty() { 1 } else { 3_000 + push_say(say) };
+                }
+                // Space on a sequencer step: on or off.
+                if !ctrl && !shift && !settings && vk == VK_SPACE.0 && d.mseg.grid == profile::Grid::Seq {
+                    d.mseg_toggle_step();
+                    return 1;
+                }
             }
             // Ctrl+Shift+C in the Multi-Seg editor: its summary.
             if ctrl && shift && !alt && vk == b'C' as u16 && d.mseg_open() && top == d.mseg.win {
-                return 3_000 + push_say(profile::mseg_summary(&d.controls, d.mseg.e));
+                return 3_000 + push_say(d.mseg.grid.summary(&d.controls));
             }
             // Ctrl+M in the controls window: the Automation slots window.
             if ctrl && !shift && !alt && vk == b'M' as u16 && top == d.hwnd {

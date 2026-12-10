@@ -25,6 +25,7 @@ This version gives you a controls window shaped like each supported plug-in:
 - **Ravel Grand Piano:** the piano's settings, most of which REAPER can't reach (dynamics, polyphony, pedal, noises, reverb, tuning). See "Ravel and PolyMAX".
 - **PolyMAX Synth:** the panel grouped as on the instrument, including the arpeggiator, the modulation sources and the effect types, which REAPER can't reach. See "Ravel and PolyMAX".
 - **Opal Morphing Synth:** its modulation matrix and two multi-segment envelopes, none of which REAPER can reach, plus the whole panel. See "The Opal tree".
+- **Anthem Synth:** its 16-step sequencer in a step grid editor, instead of 89 separate parameters, plus the whole panel with the 14 controls REAPER can't reach. See "The Anthem tree".
 - **Topline Vocal Tune:** an accessible editor for its custom scale (which notes are allowed and which are ignored), plus its MIDI settings and Live or Mixing mode, which REAPER can't reach. See "The Topline Vocal Tune tree".
 
 Other Universal Audio plug-ins aren't supported yet, and the actions ignore them. For those, use REAPER's and OSARA's own parameter access. Support for other complex UA plug-ins is planned; simple ones like compressors and EQs are already well covered by REAPER and OSARA.
@@ -314,6 +315,7 @@ Press Enter on "Multi-Seg 1" or "Multi-Seg 2" in the tree to open the Multi-Seg 
     - Left and Right move to another column and say its name and value.
     - Ctrl+Up and Ctrl+Down (or Ctrl+Right and Ctrl+Left) change the current cell; add Shift for bigger steps. You hear only the new value, with its musical meaning for levels ("7 semitones, fifth") and its kind for shapes ("0, linear", "100, steps at the end").
     - F2 moves to "Type a value" with the current value, to type a new one; Enter applies it.
+    - Ctrl+C copies the selected segment's four values, and Ctrl+V pastes them into another segment (also between Multi-Seg 1 and 2).
 - **Type a value:** type a value for the current cell or setting and press Enter, for example `1/8` for a synced rate, `7` for a level or `50` for a gate.
 - **Set for all segments:** gives every segment in use (1 to End) the current cell's value, for example all gates 50%.
 - **End here:** makes the selected segment the last one.
@@ -323,6 +325,31 @@ Press Enter on "Multi-Seg 1" or "Multi-Seg 2" in the tree to open the Multi-Seg 
 - **Close:** Escape does the same.
 
 When you change a value, you hear the new value, read back from Opal, and the row you're on updates at once.
+
+## The Anthem tree
+
+Anthem's panel as a tree: Voice, Oscillator 1 and 2, Mixer, Filter, Filter Envelope, Amp Envelope, LFO, Modulation, Sequencer, Chorus, Mod FX, Space FX and Output. It includes the controls REAPER can't reach: the voice mode, legato, the modulation sources, the LFO's sync and retrigger, and the effect modes. Its presets come from Anthem's preset files, so the Presets window lists them; saving a preset from UAD Access doesn't work yet.
+
+The **Sequencer** is one line, for example "Sequencer, off, 16 steps, 1/16 note, forward. Enter to edit". Ctrl+Left and Ctrl+Right switch the sequencer on and off, and Enter opens the sequencer editor.
+
+Ctrl+Shift+C speaks a summary of the whole synth: voice mode, oscillator shapes, filter, sequencer and effects.
+
+### The sequencer editor
+
+The same kind of window as Opal's Multi-Seg editor, for Anthem's 16-step sequencer. Following UA's manual, the sequencer always follows REAPER's tempo, and plays its steps when you hold a note.
+
+- **Settings:** sequencer on or off, rate, direction (forward, reverse, ping pong 1 and 2, random), swing, gate scale (100% plays the gates as set; more makes every note longer, less shorter), retrigger (on: a played note starts at step 1; off: the steps follow REAPER's timeline while it plays), lane length link, and the pitch, gate and velocity lane lengths. Ctrl+Up and Ctrl+Down change the selected one.
+- **Steps:** the grid. Each row is a step, and Left and Right choose the column: On, Note, Octave, Gate or Velocity. It starts on Note. A row reads the current column first, for example "Step 5 of 16, note +7, fifth; on, octave 0, gate 50%, velocity 96". A step that is off says "off" after its number.
+    - **Note** is semitones from the note you play, -12 to +12, with the interval's name ("+7, fifth", "-5, fourth down"). **Octave** shifts it by up to three octaves. **Gate** is the note's length: 10%, 25%, 50%, 75%, 100% or legato (the next step doesn't retrigger the envelopes; for real legato also turn on Legato under Voice). **Velocity** is 1 to 127.
+    - Space switches the selected step on or off.
+    - Ctrl+Up and Ctrl+Down (or Ctrl+Right and Ctrl+Left) change the current cell, Shift for bigger steps. F2 types a value. Up, Down, Home and End move between steps, staying in the column.
+    - Ctrl+C copies a step and Ctrl+V pastes it into the selected step.
+    - With the lane lengths unlinked, each lane can have its own length, for polyrhythms. A row then has no "of 16", and a value whose lane doesn't reach that step says "not played".
+- **Set for all steps:** gives every step in the lane the current cell's value, for example all gates legato.
+- **Length here:** makes the selected step the last one. With the lanes linked (or on the On column) it sets all three lanes; unlinked, only the current column's lane.
+- **Copy step** and **Paste step:** the same as Ctrl+C and Ctrl+V.
+- **Summary** (or Ctrl+Shift+C in this window): for example "Sequencer on: 16 steps, 1/16 note, forward, swing 0%. Steps on: 1, 3, 5, 7. Notes 0, +7, +12, +7." Notes there include the octave.
+- **Close:** Escape does the same.
 
 ## When it can't find the plug-in
 

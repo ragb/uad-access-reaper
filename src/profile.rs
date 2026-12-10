@@ -38,6 +38,8 @@ pub const RAVEL: &str = "uaudio_ravel";
 pub const POLYMAX: &str = "uaudio_polymax";
 /// Opal Morphing Synth (captures/ws-050.json).
 pub const OPAL: &str = "uaudio_opal";
+/// Anthem Analog Synthesizer (captures/ws-053.json).
+pub const ANTHEM: &str = "uaudio_anthem";
 
 /// The supported plug-ins, each with its own tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,6 +53,7 @@ pub enum Plugin {
     Ravel,
     PolyMax,
     Opal,
+    Anthem,
 }
 
 impl Plugin {
@@ -65,6 +68,7 @@ impl Plugin {
             RAVEL => Some(Plugin::Ravel),
             POLYMAX => Some(Plugin::PolyMax),
             OPAL => Some(Plugin::Opal),
+            ANTHEM => Some(Plugin::Anthem),
             _ => None,
         }
     }
@@ -152,8 +156,10 @@ pub struct Row {
 pub enum Special {
     /// Opal modulation slot n (1-16): "Mod 3, LFO 1 to FILTER1 CUTOFF, 25.0".
     ModSlot(u8),
-    /// Opal Multi-Seg e (1-2) as one line, its summary; Enter opens the Multi-Seg editor.
+    /// Opal Multi-Seg e (1-2) as one line, its summary; Enter opens the step grid editor.
     Mseg(u8),
+    /// Anthem's step sequencer as one line; Enter opens the step grid editor.
+    Seq,
 }
 
 /// Topline Vocal Tune keeps its custom scale in two sets of bitmask controls, one per MIDI
@@ -231,6 +237,7 @@ pub fn rows(plugin: Plugin, controls: &[Control], filter: &str) -> Vec<Row> {
         Plugin::Ravel => ravel_rows(controls),
         Plugin::PolyMax => polymax_rows(controls),
         Plugin::Opal => opal_rows(controls),
+        Plugin::Anthem => anthem_rows(controls),
     }
 }
 
@@ -246,7 +253,7 @@ pub fn is_structural(plugin: Plugin, id: &str) -> bool {
         Plugin::VocalSuite => id == "eq_dyn_swap",
         Plugin::VocalTune => false,
         Plugin::Ravel | Plugin::PolyMax => false,
-        Plugin::Opal => false,
+        Plugin::Opal | Plugin::Anthem => false,
     }
 }
 
@@ -262,6 +269,7 @@ pub fn chain_summary(plugin: Plugin, controls: &[Control]) -> String {
         Plugin::Ravel => ravel_summary(controls),
         Plugin::PolyMax => polymax_summary(controls),
         Plugin::Opal => opal_summary(controls),
+        Plugin::Anthem => anthem_summary(controls),
     }
 }
 
@@ -440,6 +448,7 @@ pub fn row_text(controls: &[Control], row: &Row) -> String {
     match row.special {
         Some(Special::ModSlot(n)) => return opal_mod_text(controls, n),
         Some(Special::Mseg(e)) => return mseg_line(controls, e),
+        Some(Special::Seq) => return seq_line(controls),
         None => {}
     }
     match row.notes {
@@ -1305,6 +1314,7 @@ pub fn special_depends_on(special: Special, id: &str) -> bool {
     match special {
         Special::ModSlot(n) => id.strip_prefix(&format!("mod{n}_")).is_some(),
         Special::Mseg(e) => mseg_of(id) == Some(e),
+        Special::Seq => id.starts_with("seq_"),
     }
 }
 
@@ -1474,19 +1484,283 @@ fn opal_summary(controls: &[Control]) -> String {
     )
 }
 
-// ------------------------------------------------------------------ Opal Multi-Seg editor
+// ------------------------------------------------------------------ Step grid editors
 //
-// A grid of segments (rows) by Rate, Level, Shape and Gate (columns), modelled on OSARA's
-// envelope point readouts, Ableton Live 12's breakpoint editing and the W3C grid pattern.
+// One editor window for Opal's Multi-Segs and Anthem's step sequencer: a grid whose rows are
+// segments or steps and whose columns are their values, modelled on OSARA's envelope point
+// readouts, Ableton Live 12's breakpoint editing and the W3C grid pattern.
 
 pub const OPAL_MAX_SEGS: u8 = OPAL_MAX_SEGMENTS;
 
-/// The grid's columns: (field in the control ids, spoken name). UA's manual calls the curve
-/// the segment's shape and the gate its gate out.
+/// Opal's Multi-Seg columns: (field in the control ids, spoken name). UA's manual calls the
+/// curve the segment's shape and the gate its gate out.
 pub const MSEG_COLS: [(&str, &str); 4] = [("rate", "Rate"), ("level", "Level"), ("curve", "Shape"), ("gate", "Gate")];
 
-pub fn mseg_cell_id(e: u8, s: u8, col: usize) -> String {
-    format!("multiseg{e}_s{s}_{}", MSEG_COLS[col].0)
+/// Anthem's sequencer columns. Note and Octave are the Pitch lane (UA's manual: semitones,
+/// and an octave shift of up to three octaves).
+pub const SEQ_COLS: [(&str, &str); 5] =
+    [("step_on", "On"), ("semitones", "Note"), ("octaves", "Octave"), ("gate", "Gate"), ("velocity", "Velocity")];
+pub const SEQ_STEPS: u8 = 16;
+/// Anthem's sequencer settings (its Global panel, and the lane lengths with their link).
+pub const SEQ_SETTINGS: [&str; 10] = [
+    "seq_enable",
+    "seq_rate",
+    "seq_direction",
+    "seq_swing",
+    "seq_gate_scale",
+    "seq_retrigger",
+    "seq_lane_length_link",
+    "seq_pitch_length",
+    "seq_gate_length",
+    "seq_velocity_length",
+];
+
+/// What a step grid editor edits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Grid {
+    /// Opal's Multi-Seg 1 or 2.
+    Mseg(u8),
+    /// Anthem's step sequencer.
+    Seq,
+}
+
+impl Default for Grid {
+    fn default() -> Grid {
+        Grid::Mseg(1)
+    }
+}
+
+impl Grid {
+    /// For window messages: 1 and 2 are the Multi-Segs, 9 the sequencer.
+    pub fn code(self) -> usize {
+        match self {
+            Grid::Mseg(e) => e as usize,
+            Grid::Seq => 9,
+        }
+    }
+    pub fn from_code(code: usize) -> Option<Grid> {
+        match code {
+            1 | 2 => Some(Grid::Mseg(code as u8)),
+            9 => Some(Grid::Seq),
+            _ => None,
+        }
+    }
+    pub fn title(self) -> String {
+        match self {
+            Grid::Mseg(e) => format!("Multi-Seg {e}"),
+            Grid::Seq => "Sequencer".into(),
+        }
+    }
+    /// "Segment" or "Step".
+    pub fn item(self) -> &'static str {
+        match self {
+            Grid::Mseg(_) => "Segment",
+            Grid::Seq => "Step",
+        }
+    }
+    pub fn rows(self) -> u8 {
+        match self {
+            Grid::Mseg(_) => OPAL_MAX_SEGS,
+            Grid::Seq => SEQ_STEPS,
+        }
+    }
+    pub fn cols(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Grid::Mseg(_) => &MSEG_COLS,
+            Grid::Seq => &SEQ_COLS,
+        }
+    }
+    pub fn cell_id(self, row: u8, col: usize) -> String {
+        match self {
+            Grid::Mseg(e) => format!("multiseg{e}_s{row}_{}", MSEG_COLS[col].0),
+            Grid::Seq => format!("seq_{}_{row}", SEQ_COLS[col].0),
+        }
+    }
+    /// The settings list's controls.
+    pub fn settings(self) -> Vec<String> {
+        match self {
+            Grid::Mseg(e) => OPAL_MSEG_SETTINGS.iter().map(|f| mseg_setting_id(e, f)).collect(),
+            Grid::Seq => SEQ_SETTINGS.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+    /// Whether a control belongs to this grid (its cells or settings).
+    pub fn owns(self, id: &str) -> bool {
+        match self {
+            Grid::Mseg(e) => mseg_of(id) == Some(e),
+            Grid::Seq => id.starts_with("seq_"),
+        }
+    }
+    /// The other grid of the same kind, to copy into (Opal's other Multi-Seg).
+    pub fn other(self) -> Option<Grid> {
+        match self {
+            Grid::Mseg(e) => Some(Grid::Mseg(3 - e)),
+            Grid::Seq => None,
+        }
+    }
+
+    /// How many rows play in this column's lane (Opal: End; Anthem: the lane's length).
+    pub fn length(self, controls: &[Control], col: usize) -> u8 {
+        match self {
+            Grid::Mseg(e) => opal_segments_used(controls, e),
+            Grid::Seq => seq_lane_length(controls, SEQ_COLS[col].0),
+        }
+    }
+    /// The controls "End here" / "Length here" sets for this column: Opal's End; the lane's
+    /// length (all three when linked, or on the On column).
+    pub fn length_ids(self, controls: &[Control], col: usize) -> Vec<String> {
+        match self {
+            Grid::Mseg(e) => vec![mseg_setting_id(e, "end")],
+            Grid::Seq => match seq_lane(SEQ_COLS[col].0) {
+                Some(lane) if !seq_linked(controls) => vec![format!("seq_{lane}_length")],
+                _ => ["pitch", "gate", "velocity"].iter().map(|l| format!("seq_{l}_length")).collect(),
+            },
+        }
+    }
+
+    /// A cell's value as spoken: "1/8"; "7 semitones, fifth"; "0, linear"; "on"; "legato".
+    pub fn cell_text(self, controls: &[Control], row: u8, col: usize) -> String {
+        let v = value_of(controls, &self.cell_id(row, col));
+        let num = v.trim().parse::<f64>().ok();
+        match (self, self.cols()[col].0) {
+            (Grid::Mseg(_), "level") => match num {
+                Some(f) if (f - f.round()).abs() < 0.01 => {
+                    let n = f.round() as i64;
+                    let name = interval_name(n);
+                    if name.is_empty() { format!("{n} semitones") } else { format!("{n} semitones, {name}") }
+                }
+                Some(f) => format!("{f:.2} semitones"),
+                None => v,
+            },
+            (Grid::Mseg(_), "curve") => match num {
+                Some(f) if f <= -99.5 => format!("{v}, steps at the start"),
+                Some(f) if f >= 99.5 => format!("{v}, steps at the end"),
+                Some(f) if f.abs() < 0.5 => format!("{v}, linear"),
+                _ => v,
+            },
+            (Grid::Seq, "step_on") => if v == "ON" { "on".into() } else { "off".into() },
+            (Grid::Seq, "semitones") => match num {
+                Some(f) => {
+                    let n = f.round() as i64;
+                    let name = interval_name(n.abs());
+                    match n {
+                        0 => "0, unison".into(),
+                        n if n > 0 => format!("+{n}, {name}"),
+                        n => format!("{n}, {name} down"),
+                    }
+                }
+                None => v,
+            },
+            (Grid::Seq, "octaves") => match num {
+                Some(f) if f > 0.0 => format!("+{}", f.round() as i64),
+                _ => v,
+            },
+            (Grid::Seq, "gate") => v.to_lowercase(),
+            _ => v,
+        }
+    }
+
+    /// A grid row, the current column first: "Segment 2 of 4, level 24 semitones, two octaves;
+    /// rate 1/8, shape 50, gate 50%" (", end" on the last one, "not played" past it); "Step 5
+    /// of 16, note +7, fifth; on, octave 0, gate 50%, velocity 96" ("off" after the number
+    /// when the step is off; a value whose lane is shorter says "not played").
+    pub fn row_text(self, controls: &[Control], row: u8, col: usize) -> String {
+        let cols = self.cols();
+        let cell = |c: usize| {
+            let name = cols[c].1.to_lowercase();
+            let text = self.cell_text(controls, row, c);
+            let played = row <= self.length(controls, c);
+            match (self, played) {
+                (Grid::Seq, false) if c != 0 => format!("{name} {text}, not played"),
+                (Grid::Seq, _) if c == 0 => text,
+                _ => format!("{name} {text}"),
+            }
+        };
+        let item = self.item();
+        let length = self.length(controls, col);
+        let mut head = match self {
+            Grid::Mseg(_) if row > length => format!("{item} {row}, not played"),
+            Grid::Seq if !seq_linked(controls) => format!("{item} {row}"),
+            _ => format!("{item} {row} of {length}"),
+        };
+        let mut skip = col;
+        if self == Grid::Seq && col != 0 && value_of(controls, &self.cell_id(row, 0)) != "ON" {
+            head.push_str(", off");
+            skip = usize::MAX; // "on" need not be said again
+        }
+        let rest: Vec<String> = (0..cols.len()).filter(|&c| c != col && !(c == 0 && skip == usize::MAX)).map(cell).collect();
+        let mut t = format!("{head}, {}; {}", cell(col), rest.join(", "));
+        if matches!(self, Grid::Mseg(_)) && row == length {
+            t.push_str(", end");
+        }
+        t
+    }
+
+    /// A settings row: "Gate Source, FREE"; "Direction, FORWARD".
+    pub fn setting_text(self, controls: &[Control], id: &str) -> String {
+        match controls.iter().find(|c| c.id == id) {
+            Some(c) => {
+                let name = c.name.split_once(' ').map(|(_, n)| n).unwrap_or(&c.name);
+                format!("{name}, {}", c.string_value)
+            }
+            None => id.to_string(),
+        }
+    }
+
+    /// "Multi-Seg 1: 4 segments, loop on, ... Levels 12, 24, 12, 0."; "Sequencer on: 16
+    /// steps, 1/16 NOTE, FORWARD, swing 0%. Steps on: 1, 3, 5. Notes 0, +7, ..."
+    pub fn summary(self, controls: &[Control]) -> String {
+        match self {
+            Grid::Mseg(e) => {
+                let v = |f: &str| value_of(controls, &mseg_setting_id(e, f));
+                let on = |f: &str| if v(f) == "true" || v(f) == "ON" { "on" } else { "off" };
+                let end = opal_segments_used(controls, e);
+                let levels: Vec<String> =
+                    (1..=end).map(|s| value_of(controls, &self.cell_id(s, 1)).trim().trim_end_matches(".00").to_string()).collect();
+                format!(
+                    "Multi-Seg {e}: {end} segments, loop {}, sync {}, speed {}, trigger {}. Levels {}.",
+                    on("loop"),
+                    on("sync"),
+                    v("speed"),
+                    v("gate_source"),
+                    levels.join(", ")
+                )
+            }
+            Grid::Seq => {
+                let v = |id: &str| value_of(controls, id);
+                let pitch = seq_lane_length(controls, "semitones");
+                let on: Vec<String> = (1..=SEQ_STEPS)
+                    .filter(|&s| v(&self.cell_id(s, 0)) == "ON")
+                    .map(|s| s.to_string())
+                    .collect();
+                let on = if on.len() == SEQ_STEPS as usize { "all".to_string() } else if on.is_empty() { "none".into() } else { on.join(", ") };
+                let notes: Vec<String> = (1..=pitch)
+                    .map(|s| {
+                        let n = v(&self.cell_id(s, 1)).trim().parse::<f64>().map(|f| f.round() as i64).unwrap_or(0);
+                        let o = v(&self.cell_id(s, 2)).trim().parse::<f64>().map(|f| f.round() as i64).unwrap_or(0);
+                        let n = n + 12 * o;
+                        if n > 0 { format!("+{n}") } else { n.to_string() }
+                    })
+                    .collect();
+                let lengths = if seq_linked(controls) {
+                    format!("{pitch} steps")
+                } else {
+                    format!(
+                        "pitch {pitch}, gate {}, velocity {} steps",
+                        seq_lane_length(controls, "gate"),
+                        seq_lane_length(controls, "velocity")
+                    )
+                };
+                let state = if v("seq_enable") == "ON" { "on" } else { "off" };
+                format!(
+                    "Sequencer {state}: {lengths}, {}, {}, swing {}. Steps on: {on}. Notes {}.",
+                    v("seq_rate").to_lowercase(),
+                    v("seq_direction").to_lowercase(),
+                    v("seq_swing"),
+                    notes.join(", ")
+                )
+            }
+        }
+    }
 }
 
 pub fn mseg_setting_id(e: u8, field: &str) -> String {
@@ -1496,6 +1770,35 @@ pub fn mseg_setting_id(e: u8, field: &str) -> String {
 /// Which Multi-Seg (1 or 2) a control belongs to, if any.
 pub fn mseg_of(id: &str) -> Option<u8> {
     id.strip_prefix("multiseg").and_then(|r| r.chars().next()).and_then(|c| c.to_digit(10)).map(|d| d as u8)
+}
+
+/// Anthem's lane for a sequencer column (the On switch belongs to none).
+fn seq_lane(field: &str) -> Option<&'static str> {
+    match field {
+        "semitones" | "octaves" => Some("pitch"),
+        "gate" => Some("gate"),
+        "velocity" => Some("velocity"),
+        _ => None,
+    }
+}
+
+fn seq_linked(controls: &[Control]) -> bool {
+    value_of(controls, "seq_lane_length_link") != "false"
+}
+
+/// How many steps a column's lane plays (the longest lane for the On column).
+fn seq_lane_length(controls: &[Control], field: &str) -> u8 {
+    let len = |lane: &str| {
+        value_of(controls, &format!("seq_{lane}_length"))
+            .trim()
+            .parse::<f64>()
+            .map(|n| (n.round() as i64).clamp(1, SEQ_STEPS as i64) as u8)
+            .unwrap_or(SEQ_STEPS)
+    };
+    match seq_lane(field) {
+        Some(lane) => len(lane),
+        None => ["pitch", "gate", "velocity"].iter().map(|l| len(l)).max().unwrap_or(SEQ_STEPS),
+    }
 }
 
 /// Musical name of an interval in semitones (0-24).
@@ -1530,61 +1833,108 @@ fn interval_name(semis: i64) -> &'static str {
     }
 }
 
-/// A cell's value as spoken: "1/8"; "7 semitones, fifth"; "0, linear"; "50%".
-pub fn mseg_cell_text(controls: &[Control], e: u8, s: u8, col: usize) -> String {
-    let v = opal_val(controls, &mseg_cell_id(e, s, col));
-    match MSEG_COLS[col].0 {
-        "level" => match v.trim().parse::<f64>() {
-            Ok(f) if (f - f.round()).abs() < 0.01 => {
-                let n = f.round() as i64;
-                let name = interval_name(n);
-                if name.is_empty() { format!("{n} semitones") } else { format!("{n} semitones, {name}") }
-            }
-            Ok(f) => format!("{f:.2} semitones"),
-            Err(_) => v,
-        },
-        "curve" => match v.trim().parse::<f64>() {
-            Ok(f) if f <= -99.5 => format!("{v}, steps at the start"),
-            Ok(f) if f >= 99.5 => format!("{v}, steps at the end"),
-            Ok(f) if f.abs() < 0.5 => format!("{v}, linear"),
-            _ => v,
-        },
-        _ => v,
+// ------------------------------------------------------------------ Anthem
+
+/// Anthem: its panel as a tree; the step sequencer is one line ("Sequencer, off, 16 steps,
+/// 1/16 note, forward. Enter to edit") whose switch is the sequencer's on/off, and is edited
+/// in the step grid editor. Most of the panel is REAPER parameters too; the mod sources, FX
+/// modes, voice mode, legato and the LFO's sync and retrigger are not.
+fn anthem_rows(controls: &[Control]) -> Vec<Row> {
+    let mut rows = grouped_rows(
+        controls,
+        &[
+            (
+                "Voice",
+                "",
+                &["voice_mode", "legato", "glide_rate", "unison_detune", "pitch_bend_range", "tuning", "ua_standard_master_tuning_offset"],
+            ),
+            ("Oscillator 1", "", &["osc1_octave", "osc1_coarse_tune", "osc1_fine_tune", "osc1_shape", "osc1_sub_level", "osc1_sub_octave"]),
+            ("Oscillator 2", "", &["osc2_octave", "osc2_coarse_tune", "osc2_fine_tune", "osc2_shape", "osc2_warp", "osc2_warp_mode"]),
+            ("Mixer", "", &["osc1_volume", "osc2_volume", "noise_volume", "noise_color"]),
+            (
+                "Filter",
+                "",
+                &[
+                    "filter_cutoff_freq",
+                    "filter_resonance",
+                    "filter_env_amt",
+                    "filter_drive",
+                    "filter_growl",
+                    "filter_key_follow",
+                    "filter_lfo_amt",
+                    "hp_cutoff",
+                    "mod_to_hp",
+                ],
+            ),
+            (
+                "Filter Envelope",
+                "",
+                &["filter_env_attack", "filter_env_decay", "filter_env_sustain", "filter_env_release", "filter_env_velocity"],
+            ),
+            ("Amp Envelope", "", &["amp_env_attack", "amp_env_decay", "amp_env_sustain", "amp_env_release", "amp_env_velocity"]),
+            ("LFO", "", &["lfo_shape", "lfo_rate", "lfo_sync", "lfo_retrigger", "lfo_tilt"]),
+            (
+                "Modulation",
+                "",
+                &[
+                    "pitch_mod",
+                    "pitch_mod_source",
+                    "osc1_shape_mod",
+                    "osc1_shape_mod_source",
+                    "osc2_shape_mod",
+                    "osc2_shape_mod_source",
+                    "osc2_warp_mod",
+                    "osc2_warp_mod_source",
+                    "mod_wheel",
+                    "mod_wheel_amt",
+                    "mod_wheel_dest",
+                ],
+            ),
+        ],
+    );
+    let ix = index(controls);
+    if let Some(&enable) = ix.get("seq_enable") {
+        rows.push(Row { special: Some(Special::Seq), ..Row::heading("Sequencer", Some(enable)) });
     }
+    rows.extend(grouped_rows(
+        controls,
+        &[
+            ("Chorus", "chorus_enable", &["chorus_mode", "chorus_param1"]),
+            ("Mod FX", "mod_fx_enable", &["mod_fx_mode", "mod_fx_param1", "mod_fx_param2"]),
+            ("Space FX", "", &["space_fx_mode", "space_fx_amount", "space_fx_param1", "space_fx_param2", "space_fx_echo_tempo_sync"]),
+            ("Output", "", &["master_volume"]),
+        ],
+    ));
+    rows
 }
 
-/// A grid row, with the current column first after the segment number:
-/// "Segment 2 of 4, level 24 semitones, two octaves; rate 1/8, shape 50, gate 50%", with
-/// ", end" on the End segment and "not played" past it.
-pub fn mseg_row_text(controls: &[Control], e: u8, s: u8, col: usize) -> String {
-    let end = opal_segments_used(controls, e);
-    let head = if s <= end { format!("Segment {s} of {end}") } else { format!("Segment {s}, not played") };
-    let first = format!("{} {}", MSEG_COLS[col].1.to_lowercase(), mseg_cell_text(controls, e, s, col));
-    let rest: Vec<String> = (0..MSEG_COLS.len())
-        .filter(|&c| c != col)
-        .map(|c| format!("{} {}", MSEG_COLS[c].1.to_lowercase(), mseg_cell_text(controls, e, s, c)))
-        .collect();
-    let mut t = format!("{head}, {first}; {}", rest.join(", "));
-    if s == end {
-        t.push_str(", end");
-    }
-    t
-}
-
-/// "Multi-Seg 1: 4 segments, loop on, sync on, speed 1x, trigger FREE. Levels 12, 24, 12, 0."
-pub fn mseg_summary(controls: &[Control], e: u8) -> String {
-    let v = |f: &str| opal_val(controls, &mseg_setting_id(e, f));
-    let on = |f: &str| if v(f) == "true" || v(f) == "ON" { "on" } else { "off" };
-    let end = opal_segments_used(controls, e);
-    let levels: Vec<String> =
-        (1..=end).map(|s| opal_val(controls, &mseg_cell_id(e, s, 1)).trim().trim_end_matches(".00").to_string()).collect();
+/// The sequencer as one tree line.
+fn seq_line(controls: &[Control]) -> String {
+    let state = if value_of(controls, "seq_enable") == "ON" { "on" } else { "off" };
     format!(
-        "Multi-Seg {e}: {end} segments, loop {}, sync {}, speed {}, trigger {}. Levels {}.",
-        on("loop"),
-        on("sync"),
-        v("speed"),
-        v("gate_source"),
-        levels.join(", ")
+        "Sequencer, {state}, {} steps, {}, {}. Enter to edit",
+        seq_lane_length(controls, "step_on"),
+        value_of(controls, "seq_rate").to_lowercase(),
+        value_of(controls, "seq_direction").to_lowercase()
+    )
+}
+
+/// E.g. "Osc 1 shape 0.0, osc 2 shape 0.0. Filter cutoff 20.0 k, resonance 0.0. Sequencer off.
+/// Chorus OFF, mod FX OFF, space FX HALL."
+fn anthem_summary(controls: &[Control]) -> String {
+    let v = |id: &str| value_of(controls, id);
+    format!(
+        "Voice {}. Osc 1 shape {}, osc 2 shape {}. Filter cutoff {}, resonance {}. Sequencer {}. Chorus {}, mod FX {} {}, space FX {}.",
+        v("voice_mode"),
+        v("osc1_shape"),
+        v("osc2_shape"),
+        v("filter_cutoff_freq"),
+        v("filter_resonance"),
+        if v("seq_enable") == "ON" { "on" } else { "off" },
+        v("chorus_enable"),
+        v("mod_fx_enable"),
+        v("mod_fx_mode"),
+        v("space_fx_mode")
     )
 }
 
@@ -2251,17 +2601,57 @@ mod tests {
     fn opal_mseg_editor_text() {
         let Some(controls) = crawl_controls("ws-050.json") else { return };
         // Level column first after the segment number, with the interval's name.
-        let row = mseg_row_text(&controls, 1, 2, 1);
+        let g = Grid::Mseg(1);
+        let row = g.row_text(&controls, 2, 1);
         println!("{row}");
         assert!(row.starts_with("Segment 2 of 4, level 24 semitones, two octaves; rate "), "{row}");
-        assert!(mseg_row_text(&controls, 1, 4, 0).ends_with(", end"));
-        assert!(mseg_row_text(&controls, 1, 5, 0).starts_with("Segment 5, not played"));
-        assert_eq!(mseg_cell_text(&controls, 1, 1, 1), "12 semitones, octave");
-        let summary = mseg_summary(&controls, 1);
+        assert!(g.row_text(&controls, 4, 0).ends_with(", end"));
+        assert!(g.row_text(&controls, 5, 0).starts_with("Segment 5, not played"));
+        assert_eq!(g.cell_text(&controls, 1, 1), "12 semitones, octave");
+        let summary = g.summary(&controls);
         println!("{summary}");
         assert!(summary.starts_with("Multi-Seg 1: 4 segments, loop on, sync on"), "{summary}");
         assert!(summary.ends_with("Levels 12, 24, 12, 0."), "{summary}");
         assert_eq!(mseg_of("multiseg2_s7_gate"), Some(2));
         assert_eq!(mseg_of("lfo1_rate"), None);
+    }
+
+    /// Anthem (captures/ws-053.json): every control in the tree once, except the sequencer's
+    /// steps and settings (in the step grid editor); the sequencer is one line.
+    #[test]
+    fn anthem_layout() {
+        let Some(controls) = crawl_controls("ws-053.json") else { return };
+        assert_eq!(Plugin::from_id(ANTHEM), Some(Plugin::Anthem));
+        let rows = rows(Plugin::Anthem, &controls, "");
+        let shown: Vec<usize> = rows.iter().filter_map(|r| r.control).collect();
+        let unique: std::collections::HashSet<usize> = shown.iter().copied().collect();
+        assert_eq!(unique.len(), shown.len(), "a control appears twice");
+        let missing: Vec<&str> = (0..controls.len())
+            .filter(|i| !unique.contains(i) && !controls[*i].id.starts_with("seq_"))
+            .map(|i| controls[i].id.as_str())
+            .collect();
+        assert!(missing.is_empty(), "left out of the tree: {missing:?}");
+        let seq = rows.iter().find(|r| r.special == Some(Special::Seq)).expect("sequencer line");
+        assert_eq!(row_text(&controls, seq), "Sequencer, off, 16 steps, 1/16 note, forward. Enter to edit");
+        println!("{}", anthem_summary(&controls));
+    }
+
+    /// The sequencer grid's readouts (the capture: 16 linked steps, all on, note 0, octave 0,
+    /// gate 50%, velocity 96).
+    #[test]
+    fn anthem_seq_text() {
+        let Some(controls) = crawl_controls("ws-053.json") else { return };
+        let g = Grid::Seq;
+        let row = g.row_text(&controls, 5, 1);
+        println!("{row}");
+        assert_eq!(row, "Step 5 of 16, note 0, unison; on, octave 0, gate 50%, velocity 96");
+        assert_eq!(g.cell_id(3, 0), "seq_step_on_3");
+        assert_eq!(g.length_ids(&controls, 3).len(), 3, "linked lanes: all three lengths");
+        let summary = g.summary(&controls);
+        println!("{summary}");
+        assert!(summary.starts_with("Sequencer off: 16 steps, 1/16 note, forward, swing 0%. Steps on: all."), "{summary}");
+        assert!(g.owns("seq_swing") && !g.owns("lfo_rate"));
+        assert_eq!(Grid::from_code(Grid::Seq.code()), Some(Grid::Seq));
+        assert_eq!(Grid::from_code(Grid::Mseg(2).code()), Some(Grid::Mseg(2)));
     }
 }

@@ -1,6 +1,6 @@
 //! UAD Access for REAPER.
 //! Screen reader access to complex Universal Audio plug-ins through OSARA: Paradise Guitar
-//! Studio (1 and 2), Electra 88, Waterfall B3, Minimoog, Ravel, PolyMAX, Opal and the Topline Vocal Suite and Tune.
+//! Studio (1 and 2), Electra 88, Waterfall B3, Minimoog, Ravel, PolyMAX, Opal, Anthem and the Topline Vocal Suite and Tune.
 //! Independent project, not affiliated with Universal Audio.
 //!
 //! Copyright (C) 2026 Rui Batista. Licensed under the GNU General Public License v2.
