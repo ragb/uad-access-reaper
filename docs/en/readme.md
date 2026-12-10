@@ -295,7 +295,7 @@ REAPER sees only 81 of Opal's 534 controls. Hidden are its modulation matrix, it
 5. **Filters:** the routing (series or parallel), then **Filter 1** and **Filter 2**, each with mode, slope, cutoff, resonance, envelope, LFO, key and velocity amounts.
 6. **Amp Envelope**, **Filter Envelope** and **Aux Envelope:** attack, decay, sustain, release, velocity and gate source.
 7. **LFO 1** and **LFO 2:** shape, rate, sync, trigger, phase, tilt and randomness.
-8. **Multi-Seg 1** and **Multi-Seg 2:** gate source, sync, speed, loop, end and release, then one item per segment up to End, for example "Segment 2: rate 1/8, level 24.00, shape 50, gate 50%". End is UA's Loop/End marker: the Multi-Seg plays segments 1 to End, then stops, or starts again when Loop is on. Inside each segment are its rate, its level (0 to 24, in semitone steps), its shape (UA's Curve: 0 is a straight line, the extremes make a step) and its gate (gate out, 0 to 100% of the segment, which can retrigger envelopes, LFOs and the other Multi-Seg). When you change End, the list of segments follows.
+8. **Multi-Seg 1** and **Multi-Seg 2:** one line each, for example "Multi-Seg 1, 4 segments, loop on, sync on. Enter to edit". Press Enter to open the Multi-Seg editor (below), where you edit its settings and segments. Each segment has a rate, a level (0 to 24, in semitone steps), a shape (UA's Curve: 0 is a straight line, the extremes make a step) and a gate (gate out, 0 to 100% of the segment, which can retrigger envelopes, LFOs and the other Multi-Seg). End is UA's Loop/End marker: the Multi-Seg plays segments 1 to End, then stops, or starts again when Loop is on.
 9. **Sample and Hold:** trigger, the two sources and their mix.
 10. **Modulation:** the 16 modulation slots. Each reads its routing in one line, for example "Mod 3, LFO 1 to FILTER1 CUTOFF, 25.0", with "via" and its amount when a second source scales it, and "off" or "muted" when it is; unused slots say "empty". Ctrl+Left and Ctrl+Right mute and unmute the slot, as the Mute button in UA's Matrix does. Inside are its source, amount (-100 to +100; negative inverts the modulation), offset (shifts the source up or down), Mod Via (a second modulator that scales the route's strength, for example velocity) with its amount, destination, and Enable and Order as UA stores them. Choose a source and a destination to set up a routing.
 11. **Insert FX:** type and its three parameters.
@@ -306,7 +306,7 @@ Ctrl+Shift+C speaks a summary: the three oscillators, the filters, how many modu
 
 ### The Multi-Seg editor
 
-Press Enter on "Multi-Seg 1" or "Multi-Seg 2" in the tree, or on one of its segments, to open the Multi-Seg editor. It shows the whole Multi-Seg as a grid, the way OSARA reads envelope points, so you can work through the segments quickly:
+Press Enter on "Multi-Seg 1" or "Multi-Seg 2" in the tree to open the Multi-Seg editor. It shows the whole Multi-Seg as a grid, the way OSARA reads envelope points, so you can work through the segments quickly:
 
 - **Settings:** gate source (trigger), sync, speed, loop, end and release. Ctrl+Up and Ctrl+Down change the selected one.
 - **Segments:** the grid. Each row is a segment, and Left and Right choose the column: Rate, Level, Shape or Gate. A row reads the current column first, for example "Segment 2 of 4, level 24 semitones, two octaves; rate 1/8, shape 50, gate 50%". The End segment says "end", and segments past End say "not played".

@@ -1718,8 +1718,7 @@ impl Dialog {
         // Opal: Enter on "Multi-Seg 1/2" or one of its segments opens the Multi-Seg editor.
         if self.plugin == profile::Plugin::Opal {
             let target = match (row.special, row.label.as_deref()) {
-                (Some(profile::Special::Segment(e, s)), _) => Some((e, s as usize - 1)),
-                (None, Some(l)) => l.strip_prefix("Multi-Seg ").and_then(|n| n.parse::<u8>().ok()).map(|e| (e, 0)),
+                (Some(profile::Special::Mseg(e)), _) => Some((e, 0)),
                 _ => None,
             };
             if let Some((e, select)) = target {
