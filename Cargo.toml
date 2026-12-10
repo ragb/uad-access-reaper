@@ -1,6 +1,6 @@
 [package]
 name = "uad-access"
-version = "0.0.3-alpha"
+version = "0.0.4-alpha"
 edition = "2021"
 authors = ["Rui Batista <ruiandrebatista@gmail.com>"]
 license = "GPL-2.0-only"
