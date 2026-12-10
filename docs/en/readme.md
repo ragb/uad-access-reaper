@@ -96,7 +96,7 @@ Open it with the Presets button or Ctrl+P in the controls window, or straight fr
     - Pressing Enter with the field empty shows all presets again.
 - **Presets:** all presets, or the search results. Your own are marked "(user)". Moving to a preset loads it after a short pause, so you can arrow through and hear each one. UAD Access then says "Loaded" and the preset's name.
 - **Description:** the selected preset's description, as UA wrote it.
-- **Save preset as:** saves the current settings as a new user preset. REAPER asks for the name. UAD Access then checks the preset list and tells you whether it's there. Some plug-ins, such as Electra 88 and Waterfall B3, can't save presets from UAD Access yet; UAD Access says so, and you can use the Save button in the plug-in's own window.
+- **Save preset as:** saves the current settings as a new user preset. REAPER asks for the name. Where the plug-in can save presets itself (Paradise, PolyMAX), it does; UAD Access then checks the preset list and tells you whether it's there. Electra 88, Waterfall B3, Opal and Anthem can't save presets through UAD Access's connection, so UAD Access writes the preset file itself, in the same format and folder as the plug-in's own Save button (Documents, Universal Audio, Presets, Plug-Ins). It holds the same settings as the plug-in's factory presets, not setup such as master tuning or MIDI channels. If a user preset of that name exists, it asks for another name.
 - **Close:** returns to the controls window. Escape does the same.
 
 ## The Paradise tree

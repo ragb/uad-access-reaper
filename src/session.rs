@@ -482,9 +482,9 @@ impl Worker {
         let path = format!("{}/save_as", uapw::presets_path(&self.plugin_id));
         if let Err(e) = self.client.post(&path, &serde_json::json!({ "name": name })) {
             if uapw::is_missing(&e) {
-                return Ok(Event::Failed(
-                    "This plug-in can't save presets from UAD Access yet. Use the Save button in the plug-in's own window.".into(),
-                ));
+                // No preset area on this server (Electra, Waterfall, Opal, Anthem): write the
+                // preset file ourselves, as the plug-in's own Save does.
+                return self.save_preset_file(name);
             }
             return Err(e);
         }
@@ -494,6 +494,42 @@ impl Worker {
         let (uid, now) = (self.current_preset_uid(), self.current_preset_name());
         let message = if found { format!("Saved preset {name}") } else { format!("The preset list has no user preset called {name}; saving may have failed.") };
         Ok(Event::Preset { uid, name: now, message: Some(message) })
+    }
+
+    /// Save a user preset file with what a preset of this plug-in holds (the controls and
+    /// private data its factory presets have), read from the plug-in now.
+    fn save_preset_file(&mut self, name: &str) -> uapw::Result<Event> {
+        let Some((ids, private_names)) = uapw::preset_fields(&self.plugin_id) else {
+            return Ok(Event::Failed(
+                "Could not find this plug-in's factory presets to learn what a preset holds, so it can't save one.".into(),
+            ));
+        };
+        let controls: Vec<(String, Value)> = self
+            .controls
+            .iter()
+            .filter(|c| ids.contains(&c.id))
+            .map(|c| (c.id.clone(), c.real_value.clone()))
+            .collect();
+        let mut private = serde_json::Map::new();
+        for n in private_names {
+            if let Ok(v) = self.client.get(&format!("/effect/private_data/{n}/data")) {
+                private.insert(n, v.get("value").cloned().unwrap_or(v));
+            }
+        }
+        let uid = match uapw::write_user_preset(&self.plugin_id, name, &controls, private) {
+            Ok(uid) => uid,
+            Err(e) => return Ok(Event::Failed(e)),
+        };
+        let presets = uapw::file_presets(&self.plugin_id);
+        let found = presets.iter().any(|p| p.uid == uid);
+        let _ = self.events.send(Event::Presets(presets));
+        let (now_uid, now) = (self.current_preset_uid(), self.current_preset_name());
+        let message = if found {
+            format!("Saved preset {name}, {} settings", controls.len())
+        } else {
+            format!("Wrote preset {name}, but it is not in the preset list.")
+        };
+        Ok(Event::Preset { uid: now_uid, name: now, message: Some(message) })
     }
 
     fn control_value(&self, id: &str) -> Option<&Control> {

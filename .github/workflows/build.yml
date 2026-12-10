@@ -15,6 +15,8 @@ on:
     tags:
       - "v*"
   pull_request:
+  # Run by hand (Actions tab) to republish the user guide, e.g. after a failed deploy.
+  workflow_dispatch:
 defaults:
   run:
     shell: bash
@@ -64,7 +66,7 @@ jobs:
           path: dist/uad_access_*.exe
           compression-level: 0
   guide:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
