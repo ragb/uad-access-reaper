@@ -152,8 +152,8 @@ pub struct Row {
 pub enum Special {
     /// Opal modulation slot n (1-16): "Mod 3, LFO 1 to FILTER1 CUTOFF, 25.0".
     ModSlot(u8),
-    /// Opal multi-segment envelope e (1-2), segment s: "Segment 2: 1/8, level 12.00, ...".
-    Segment(u8, u8),
+    /// Opal Multi-Seg e (1-2) as one line, its summary; Enter opens the Multi-Seg editor.
+    Mseg(u8),
 }
 
 /// Topline Vocal Tune keeps its custom scale in two sets of bitmask controls, one per MIDI
@@ -198,9 +198,6 @@ impl Row {
     }
     /// Identifies the item across rebuilds (to keep the selection and what is expanded).
     pub fn key(&self, controls: &[Control]) -> String {
-        if let Some(Special::Segment(e, s)) = self.special {
-            return format!("segment:{e}:{s}");
-        }
         match (self.control, &self.label, self.notes) {
             (_, _, Some((set, Some(pc)))) => format!("note:{set:?}:{pc}"),
             (Some(c), _, _) => controls[c].id.clone(),
@@ -249,7 +246,7 @@ pub fn is_structural(plugin: Plugin, id: &str) -> bool {
         Plugin::VocalSuite => id == "eq_dyn_swap",
         Plugin::VocalTune => false,
         Plugin::Ravel | Plugin::PolyMax => false,
-        Plugin::Opal => id == "multiseg1_end" || id == "multiseg2_end",
+        Plugin::Opal => false,
     }
 }
 
@@ -442,7 +439,7 @@ fn is_off(c: &Control) -> bool {
 pub fn row_text(controls: &[Control], row: &Row) -> String {
     match row.special {
         Some(Special::ModSlot(n)) => return opal_mod_text(controls, n),
-        Some(Special::Segment(e, s)) => return opal_segment_text(controls, e, s),
+        Some(Special::Mseg(e)) => return mseg_line(controls, e),
         None => {}
     }
     match row.notes {
@@ -1273,8 +1270,7 @@ pub const OPAL_MOD_SLOTS: u8 = 16;
 /// Destination); Mute is the slot's own switch (the slot line), Enable and Order are kept inside.
 const OPAL_MOD_FIELDS: [&str; 7] = ["source", "amt", "offset", "via", "via_amt", "dest", "enable"];
 /// Each multi-segment envelope's own settings, then its segments up to End.
-const OPAL_MSEG_SETTINGS: [&str; 6] = ["gate_source", "sync", "speed", "loop", "end", "release"];
-const OPAL_SEG_FIELDS: [&str; 4] = ["rate", "level", "curve", "gate"];
+pub const OPAL_MSEG_SETTINGS: [&str; 6] = ["gate_source", "sync", "speed", "loop", "end", "release"];
 const OPAL_MAX_SEGMENTS: u8 = 32;
 
 fn opal_val(controls: &[Control], id: &str) -> String {
@@ -1308,19 +1304,23 @@ fn opal_mod_text(controls: &[Control], n: u8) -> String {
 pub fn special_depends_on(special: Special, id: &str) -> bool {
     match special {
         Special::ModSlot(n) => id.strip_prefix(&format!("mod{n}_")).is_some(),
-        Special::Segment(e, s) => id.strip_prefix(&format!("multiseg{e}_s{s}_")).is_some(),
+        Special::Mseg(e) => mseg_of(id) == Some(e),
     }
 }
 
-/// "Segment 2: rate 1/8, level 12.00, curve -50, gate 50%".
-fn opal_segment_text(controls: &[Control], e: u8, s: u8) -> String {
-    let v = |f: &str| opal_val(controls, &format!("multiseg{e}_s{s}_{f}"));
-    // UA's manual calls the curve the segment's shape, and the gate its gate out.
-    format!("Segment {s}: rate {}, level {}, shape {}, gate {}", v("rate"), v("level"), v("curve"), v("gate"))
+/// A Multi-Seg as one tree line: "Multi-Seg 1, 4 segments, loop on, sync on. Enter to edit".
+/// Its settings and segments are edited in the Multi-Seg editor.
+fn mseg_line(controls: &[Control], e: u8) -> String {
+    let on = |f: &str| {
+        let v = opal_val(controls, &mseg_setting_id(e, f));
+        if v == "true" || v == "ON" { "on" } else { "off" }
+    };
+    let n = opal_segments_used(controls, e);
+    format!("Multi-Seg {e}, {n} segments, loop {}, sync {}. Enter to edit", on("loop"), on("sync"))
 }
 
 /// How many segments a multi-segment envelope uses (its End), 1 to 32.
-fn opal_segments_used(controls: &[Control], e: u8) -> u8 {
+pub fn opal_segments_used(controls: &[Control], e: u8) -> u8 {
     opal_val(controls, &format!("multiseg{e}_end"))
         .trim()
         .parse::<f64>()
@@ -1418,14 +1418,8 @@ fn opal_rows(controls: &[Control]) -> Vec<Row> {
         if id(&format!("multiseg{e}_end")).is_none() {
             continue;
         }
-        rows.push(Row::heading(&format!("Multi-Seg {e}"), None));
-        let settings: Vec<String> = OPAL_MSEG_SETTINGS.iter().map(|f| format!("multiseg{e}_{f}")).collect();
-        add(&mut rows, &settings.iter().map(String::as_str).collect::<Vec<_>>(), 1);
-        for s in 1..=opal_segments_used(controls, e) {
-            rows.push(Row { special: Some(Special::Segment(e, s)), ..sub(&format!("Segment {s}"), None) });
-            let ids: Vec<String> = OPAL_SEG_FIELDS.iter().map(|f| format!("multiseg{e}_s{s}_{f}")).collect();
-            add(&mut rows, &ids.iter().map(String::as_str).collect::<Vec<_>>(), 2);
-        }
+        // One line; its settings and segments are in the Multi-Seg editor (Enter).
+        rows.push(Row { special: Some(Special::Mseg(e)), ..Row::heading(&format!("Multi-Seg {e}"), None) });
     }
 
     rows.push(Row::heading("Sample and Hold", None));
@@ -1477,6 +1471,120 @@ fn opal_summary(controls: &[Control]) -> String {
         v("insert_fx_type"),
         v("output_fx1_type"),
         v("output_fx2_type")
+    )
+}
+
+// ------------------------------------------------------------------ Opal Multi-Seg editor
+//
+// A grid of segments (rows) by Rate, Level, Shape and Gate (columns), modelled on OSARA's
+// envelope point readouts, Ableton Live 12's breakpoint editing and the W3C grid pattern.
+
+pub const OPAL_MAX_SEGS: u8 = OPAL_MAX_SEGMENTS;
+
+/// The grid's columns: (field in the control ids, spoken name). UA's manual calls the curve
+/// the segment's shape and the gate its gate out.
+pub const MSEG_COLS: [(&str, &str); 4] = [("rate", "Rate"), ("level", "Level"), ("curve", "Shape"), ("gate", "Gate")];
+
+pub fn mseg_cell_id(e: u8, s: u8, col: usize) -> String {
+    format!("multiseg{e}_s{s}_{}", MSEG_COLS[col].0)
+}
+
+pub fn mseg_setting_id(e: u8, field: &str) -> String {
+    format!("multiseg{e}_{field}")
+}
+
+/// Which Multi-Seg (1 or 2) a control belongs to, if any.
+pub fn mseg_of(id: &str) -> Option<u8> {
+    id.strip_prefix("multiseg").and_then(|r| r.chars().next()).and_then(|c| c.to_digit(10)).map(|d| d as u8)
+}
+
+/// Musical name of an interval in semitones (0-24).
+fn interval_name(semis: i64) -> &'static str {
+    match semis {
+        0 => "unison",
+        1 => "minor second",
+        2 => "major second",
+        3 => "minor third",
+        4 => "major third",
+        5 => "fourth",
+        6 => "tritone",
+        7 => "fifth",
+        8 => "minor sixth",
+        9 => "major sixth",
+        10 => "minor seventh",
+        11 => "major seventh",
+        12 => "octave",
+        13 => "octave and minor second",
+        14 => "ninth",
+        15 => "octave and minor third",
+        16 => "octave and major third",
+        17 => "eleventh",
+        18 => "octave and tritone",
+        19 => "octave and fifth",
+        20 => "octave and minor sixth",
+        21 => "thirteenth",
+        22 => "octave and minor seventh",
+        23 => "octave and major seventh",
+        24 => "two octaves",
+        _ => "",
+    }
+}
+
+/// A cell's value as spoken: "1/8"; "7 semitones, fifth"; "0, linear"; "50%".
+pub fn mseg_cell_text(controls: &[Control], e: u8, s: u8, col: usize) -> String {
+    let v = opal_val(controls, &mseg_cell_id(e, s, col));
+    match MSEG_COLS[col].0 {
+        "level" => match v.trim().parse::<f64>() {
+            Ok(f) if (f - f.round()).abs() < 0.01 => {
+                let n = f.round() as i64;
+                let name = interval_name(n);
+                if name.is_empty() { format!("{n} semitones") } else { format!("{n} semitones, {name}") }
+            }
+            Ok(f) => format!("{f:.2} semitones"),
+            Err(_) => v,
+        },
+        "curve" => match v.trim().parse::<f64>() {
+            Ok(f) if f <= -99.5 => format!("{v}, steps at the start"),
+            Ok(f) if f >= 99.5 => format!("{v}, steps at the end"),
+            Ok(f) if f.abs() < 0.5 => format!("{v}, linear"),
+            _ => v,
+        },
+        _ => v,
+    }
+}
+
+/// A grid row, with the current column first after the segment number:
+/// "Segment 2 of 4, level 24 semitones, two octaves; rate 1/8, shape 50, gate 50%", with
+/// ", end" on the End segment and "not played" past it.
+pub fn mseg_row_text(controls: &[Control], e: u8, s: u8, col: usize) -> String {
+    let end = opal_segments_used(controls, e);
+    let head = if s <= end { format!("Segment {s} of {end}") } else { format!("Segment {s}, not played") };
+    let first = format!("{} {}", MSEG_COLS[col].1.to_lowercase(), mseg_cell_text(controls, e, s, col));
+    let rest: Vec<String> = (0..MSEG_COLS.len())
+        .filter(|&c| c != col)
+        .map(|c| format!("{} {}", MSEG_COLS[c].1.to_lowercase(), mseg_cell_text(controls, e, s, c)))
+        .collect();
+    let mut t = format!("{head}, {first}; {}", rest.join(", "));
+    if s == end {
+        t.push_str(", end");
+    }
+    t
+}
+
+/// "Multi-Seg 1: 4 segments, loop on, sync on, speed 1x, trigger FREE. Levels 12, 24, 12, 0."
+pub fn mseg_summary(controls: &[Control], e: u8) -> String {
+    let v = |f: &str| opal_val(controls, &mseg_setting_id(e, f));
+    let on = |f: &str| if v(f) == "true" || v(f) == "ON" { "on" } else { "off" };
+    let end = opal_segments_used(controls, e);
+    let levels: Vec<String> =
+        (1..=end).map(|s| opal_val(controls, &mseg_cell_id(e, s, 1)).trim().trim_end_matches(".00").to_string()).collect();
+    format!(
+        "Multi-Seg {e}: {end} segments, loop {}, sync {}, speed {}, trigger {}. Levels {}.",
+        on("loop"),
+        on("sync"),
+        v("speed"),
+        v("gate_source"),
+        levels.join(", ")
     )
 }
 
@@ -2119,23 +2227,41 @@ mod tests {
         for (r, t) in rows.iter().zip(&text) {
             println!("{}{t}", "    ".repeat(r.depth as usize));
         }
-        // Every control appears once, except the segments past each envelope's End.
+        // Every control appears once, except the Multi-Segs' (edited in the Multi-Seg editor).
         let shown: Vec<usize> = rows.iter().filter_map(|r| r.control).collect();
         let unique: std::collections::HashSet<usize> = shown.iter().copied().collect();
         assert_eq!(unique.len(), shown.len(), "a control appears twice");
-        let ends = [opal_segments_used(&controls, 1), opal_segments_used(&controls, 2)];
-        let past_end = |id: &str| {
-            (1..=2u8).any(|e| {
-                id.strip_prefix(&format!("multiseg{e}_s")).and_then(|r| r.split('_').next()).and_then(|s| s.parse::<u8>().ok())
-                    .is_some_and(|s| s > ends[e as usize - 1])
-            })
-        };
         let missing: Vec<&str> = (0..controls.len())
-            .filter(|i| !unique.contains(i) && !past_end(&controls[*i].id))
+            .filter(|i| !unique.contains(i) && mseg_of(&controls[*i].id).is_none())
             .map(|i| controls[i].id.as_str())
             .collect();
         assert!(missing.is_empty(), "left out of the tree: {missing:?}");
         assert!(text.iter().any(|t| t.starts_with("Mod 1, ")));
-        assert!(text.iter().any(|t| t.starts_with("Segment 1: rate ")));
+        // Each Multi-Seg is one line, with nothing inside.
+        let m = text.iter().position(|t| t.starts_with("Multi-Seg 1,")).expect("Multi-Seg 1 line");
+        assert_eq!(text[m], "Multi-Seg 1, 4 segments, loop on, sync on. Enter to edit");
+        assert_eq!(rows[m].depth, 0);
+        assert_eq!(rows[m + 1].depth, 0);
+        assert!(!text.iter().any(|t| t.starts_with("Segment ")));
+    }
+
+    /// The Multi-Seg editor's readouts (captures/ws-050.json: Multi-Seg 1 has 4 segments,
+    /// levels 12, 24, 12, 0, shapes -50/50, gate 50%).
+    #[test]
+    fn opal_mseg_editor_text() {
+        let Some(controls) = crawl_controls("ws-050.json") else { return };
+        // Level column first after the segment number, with the interval's name.
+        let row = mseg_row_text(&controls, 1, 2, 1);
+        println!("{row}");
+        assert!(row.starts_with("Segment 2 of 4, level 24 semitones, two octaves; rate "), "{row}");
+        assert!(mseg_row_text(&controls, 1, 4, 0).ends_with(", end"));
+        assert!(mseg_row_text(&controls, 1, 5, 0).starts_with("Segment 5, not played"));
+        assert_eq!(mseg_cell_text(&controls, 1, 1, 1), "12 semitones, octave");
+        let summary = mseg_summary(&controls, 1);
+        println!("{summary}");
+        assert!(summary.starts_with("Multi-Seg 1: 4 segments, loop on, sync on"), "{summary}");
+        assert!(summary.ends_with("Levels 12, 24, 12, 0."), "{summary}");
+        assert_eq!(mseg_of("multiseg2_s7_gate"), Some(2));
+        assert_eq!(mseg_of("lfo1_rate"), None);
     }
 }
