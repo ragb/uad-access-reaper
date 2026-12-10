@@ -145,6 +145,15 @@ impl Session {
     }
 }
 
+/// The number a displayed value stands for, "k" meaning thousands: "20.0 k" -> 20000,
+/// "100%" -> 100, "289 Hz" -> 289.
+fn display_number(text: &str) -> Option<f64> {
+    let n = parse_number(text)?;
+    let t = text.trim().to_lowercase();
+    let kilo = t.ends_with('k') || t.ends_with("khz") || t.contains(" k");
+    Some(if kilo { n * 1000.0 } else { n })
+}
+
 /// The number in what the user typed ("-6", "-6.5 dB", "-6,5": a decimal comma counts as
 /// the point, as typed on Portuguese and other Windows).
 fn parse_number(text: &str) -> Option<f64> {
@@ -749,9 +758,49 @@ impl Worker {
             let Some(n) = parse_number(text) else {
                 return Ok(format!("{text} is not a number"));
             };
-            self.set(i, "real_value", &Value::from(n))?;
+            // Some controls display another scale than their real value (Anthem's Filter
+            // Drive shows 0 to 100 for 0.75 up; percentages shown 0-100% for 0-1): aim for
+            // the displayed number instead, as the user sees it.
+            let real = c.real_value.as_f64();
+            let shown = display_number(&c.string_value);
+            let same_scale = matches!((real, shown), (Some(r), Some(d)) if (r - d).abs() <= 0.01 * r.abs().max(1.0) + 0.006);
+            if same_scale && self.set(i, "real_value", &Value::from(n)).is_ok() {
+                return Ok(self.outcome(i, &before));
+            }
+            let target = display_number(text).unwrap_or(n);
+            self.seek_display(i, target)?;
         }
         Ok(self.outcome(i, &before))
+    }
+
+    /// Find the position whose displayed number is closest to `target`, by bisection on the
+    /// normalized value (the display rises or falls steadily across the range).
+    fn seek_display(&mut self, i: usize, target: f64) -> uapw::Result<()> {
+        let at = |s: &mut Self, x: f64| -> uapw::Result<Option<f64>> {
+            s.set(i, "normalized_value", &Value::from(x))?;
+            Ok(display_number(&s.controls[i].string_value))
+        };
+        let (Some(lo_v), Some(hi_v)) = (at(self, 0.0)?, at(self, 1.0)?) else { return Ok(()) };
+        let rising = hi_v >= lo_v;
+        let (mut lo, mut hi) = (0.0f64, 1.0f64);
+        let mut best = if (lo_v - target).abs() <= (hi_v - target).abs() { (0.0, lo_v) } else { (1.0, hi_v) };
+        for _ in 0..20 {
+            let mid = (lo + hi) / 2.0;
+            let Some(v) = at(self, mid)? else { break };
+            if (v - target).abs() < (best.1 - target).abs() {
+                best = (mid, v);
+            }
+            if v == target {
+                break;
+            }
+            if (v < target) == rising {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        at(self, best.0)?;
+        Ok(())
     }
 
     /// Apply a pushed change to our copy. Returns the control's index if it really changed.
@@ -803,6 +852,10 @@ mod tests {
         assert_eq!(parse_number("-6.5 dB"), Some(-6.5));
         assert_eq!(parse_number("4,25 k"), Some(4.25));
         assert_eq!(parse_number("loud"), None);
+        assert_eq!(display_number("20.0 k"), Some(20000.0));
+        assert_eq!(display_number("4,25 kHz"), Some(4250.0));
+        assert_eq!(display_number("100%"), Some(100.0));
+        assert_eq!(display_number("289 Hz"), Some(289.0));
     }
 
     #[test]
