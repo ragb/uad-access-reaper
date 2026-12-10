@@ -322,7 +322,7 @@ Press Enter on "Multi-Seg 1" or "Multi-Seg 2" in the tree, or on one of its segm
 - **Summary** (or Ctrl+Shift+C in this window): for example "Multi-Seg 1: 4 segments, loop on, sync on, speed 1x, trigger FREE. Levels 12, 24, 12, 0."
 - **Close:** Escape does the same.
 
-When you change a value, the row you're on keeps its old text until you move away; what you hear is the new value, read back from Opal.
+When you change a value, you hear the new value, read back from Opal, and the row you're on updates at once.
 
 ## When it can't find the plug-in
 

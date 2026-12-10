@@ -91,8 +91,7 @@ struct Mseg {
     col: usize,
     /// Whether the settings list, rather than the segments, was used last (for Type a value).
     in_settings: bool,
-    /// The selected row of each list, whose text is refreshed only once it is left (changing
-    /// the focused row's text could make the screen reader read it again).
+    /// The selected row of each list (to bring a row up to date when the selection moves).
     sel: Option<usize>,
     settings_sel: Option<usize>,
 }
@@ -828,7 +827,7 @@ impl Dialog {
         let mseg = self.mseg_open() && profile::mseg_of(&control.id) == Some(self.mseg.e);
         self.controls[i] = control;
         if mseg {
-            self.mseg_refresh(false);
+            self.mseg_refresh(true);
         }
         if Some(i) == self.current {
             self.show_value(announce);
@@ -1393,8 +1392,8 @@ impl Dialog {
         }
     }
 
-    /// Refresh every row's text; the selected rows too when `all` (after a template or copy),
-    /// otherwise they're refreshed when left.
+    /// Refresh every row's text, the current rows included (`all`; always used, so the row
+    /// you're on updates as soon as its value changes).
     fn mseg_refresh(&mut self, all: bool) {
         if !self.mseg_open() {
             return;
@@ -1450,8 +1449,8 @@ impl Dialog {
     fn mseg_column(&mut self, d: i32) -> String {
         let n = profile::MSEG_COLS.len() as i32;
         self.mseg.col = (self.mseg.col as i32 + d).rem_euclid(n) as usize;
-        // Every row now reads the new column first; the selected one when left.
-        self.mseg_refresh(false);
+        // Every row now reads the new column first, the current one included.
+        self.mseg_refresh(true);
         let s = Self::lv_selected(self.mseg.list).map_or(1, |i| i as u8 + 1);
         format!("{}, {}", profile::MSEG_COLS[self.mseg.col].1, profile::mseg_cell_text(&self.controls, self.mseg.e, s, self.mseg.col))
     }
