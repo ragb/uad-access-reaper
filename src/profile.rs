@@ -253,7 +253,9 @@ pub fn is_structural(plugin: Plugin, id: &str) -> bool {
         Plugin::VocalSuite => id == "eq_dyn_swap",
         Plugin::VocalTune => false,
         Plugin::Ravel | Plugin::PolyMax => false,
-        Plugin::Opal | Plugin::Anthem => false,
+        Plugin::Opal => false,
+        // Space FX's second parameter is Feedback with Echo, Tone with the reverbs.
+        Plugin::Anthem => id == "space_fx_mode",
     }
 }
 
@@ -1835,76 +1837,125 @@ fn interval_name(semis: i64) -> &'static str {
 
 // ------------------------------------------------------------------ Anthem
 
-/// Anthem: its panel as a tree; the step sequencer is one line ("Sequencer, off, 16 steps,
-/// 1/16 note, forward. Enter to edit") whose switch is the sequencer's on/off, and is edited
-/// in the step grid editor. Most of the panel is REAPER parameters too; the mod sources, FX
-/// modes, voice mode, legato and the LFO's sync and retrigger are not.
+/// Anthem: its panel as a tree, in the order and groups of UA's manual (Oscillators, Pitch
+/// Mod, Mixer, Filter and its mods, Envelopes, LFO, Voice and Wheels, Effects, Sequencer).
+/// The effect parameters the plug-in calls "Param 1/2" get the manual's names (Space FX's
+/// second is Feedback with Echo, Tone with the reverbs). The step sequencer is one line
+/// ("Sequencer, off, 16 steps, 1/16 note, forward. Enter to edit") whose switch is the
+/// sequencer's on/off, and is edited in the step grid editor.
 fn anthem_rows(controls: &[Control]) -> Vec<Row> {
-    let mut rows = grouped_rows(
-        controls,
+    let ix = index(controls);
+    let mut rows = Vec::new();
+    let group = |rows: &mut Vec<Row>, name: &str, power: &str, items: &[(&str, &str)]| {
+        let power = ix.get(power).copied();
+        let members: Vec<Row> = items
+            .iter()
+            .filter_map(|(id, label)| {
+                let i = *ix.get(id)?;
+                Some(Row { label: (!label.is_empty()).then(|| label.to_string()), ..Row::plain(i, 1) })
+            })
+            .collect();
+        if members.is_empty() && power.is_none() {
+            return;
+        }
+        rows.push(Row::heading(name, power));
+        rows.extend(members);
+    };
+    let plain = |ids: &[&'static str]| ids.iter().map(|id| (*id, "")).collect::<Vec<_>>();
+
+    group(
+        &mut rows,
+        "Oscillator 1",
+        "",
+        &plain(&[
+            "osc1_octave",
+            "osc1_coarse_tune",
+            "osc1_fine_tune",
+            "osc1_shape",
+            "osc1_shape_mod",
+            "osc1_shape_mod_source",
+            "osc1_sub_level",
+            "osc1_sub_octave",
+        ]),
+    );
+    group(
+        &mut rows,
+        "Oscillator 2",
+        "",
+        &plain(&[
+            "osc2_octave",
+            "osc2_coarse_tune",
+            "osc2_fine_tune",
+            "osc2_shape",
+            "osc2_shape_mod",
+            "osc2_shape_mod_source",
+            "osc2_warp_mode",
+            "osc2_warp",
+            "osc2_warp_mod",
+            "osc2_warp_mod_source",
+        ]),
+    );
+    group(&mut rows, "Pitch Mod", "", &plain(&["pitch_mod", "pitch_mod_source"]));
+    group(&mut rows, "Mixer", "", &plain(&["osc1_volume", "osc2_volume", "noise_volume", "noise_color"]));
+    group(
+        &mut rows,
+        "Filter",
+        "",
+        &plain(&[
+            "filter_drive",
+            "filter_cutoff_freq",
+            "filter_resonance",
+            "filter_growl",
+            "filter_env_amt",
+            "filter_lfo_amt",
+            "filter_key_follow",
+            "hp_cutoff",
+            "mod_to_hp",
+        ]),
+    );
+    group(
+        &mut rows,
+        "Filter Envelope",
+        "",
+        &plain(&["filter_env_attack", "filter_env_decay", "filter_env_sustain", "filter_env_release", "filter_env_velocity"]),
+    );
+    group(
+        &mut rows,
+        "Amp Envelope",
+        "",
+        &plain(&["amp_env_attack", "amp_env_decay", "amp_env_sustain", "amp_env_release", "amp_env_velocity"]),
+    );
+    group(&mut rows, "LFO", "", &plain(&["lfo_shape", "lfo_rate", "lfo_sync", "lfo_retrigger", "lfo_tilt"]));
+    group(
+        &mut rows,
+        "Voice",
+        "",
+        &plain(&["voice_mode", "legato", "unison_detune", "glide_rate", "tuning", "ua_standard_master_tuning_offset", "master_volume"]),
+    );
+    group(&mut rows, "Wheels", "", &plain(&["mod_wheel", "mod_wheel_dest", "mod_wheel_amt", "pitch_bend_range"]));
+    group(&mut rows, "Chorus", "chorus_enable", &[("chorus_mode", ""), ("chorus_param1", "Chorus Intensity")]);
+    group(
+        &mut rows,
+        "Mod FX",
+        "mod_fx_enable",
+        &[("mod_fx_mode", ""), ("mod_fx_param1", "Mod FX Rate"), ("mod_fx_param2", "Mod FX Intensity")],
+    );
+    let second = if value_of(controls, "space_fx_mode") == "ECHO" { "Space FX Feedback" } else { "Space FX Tone" };
+    group(
+        &mut rows,
+        "Space FX",
+        "",
         &[
-            (
-                "Voice",
-                "",
-                &["voice_mode", "legato", "glide_rate", "unison_detune", "pitch_bend_range", "tuning", "ua_standard_master_tuning_offset"],
-            ),
-            ("Oscillator 1", "", &["osc1_octave", "osc1_coarse_tune", "osc1_fine_tune", "osc1_shape", "osc1_sub_level", "osc1_sub_octave"]),
-            ("Oscillator 2", "", &["osc2_octave", "osc2_coarse_tune", "osc2_fine_tune", "osc2_shape", "osc2_warp", "osc2_warp_mode"]),
-            ("Mixer", "", &["osc1_volume", "osc2_volume", "noise_volume", "noise_color"]),
-            (
-                "Filter",
-                "",
-                &[
-                    "filter_cutoff_freq",
-                    "filter_resonance",
-                    "filter_env_amt",
-                    "filter_drive",
-                    "filter_growl",
-                    "filter_key_follow",
-                    "filter_lfo_amt",
-                    "hp_cutoff",
-                    "mod_to_hp",
-                ],
-            ),
-            (
-                "Filter Envelope",
-                "",
-                &["filter_env_attack", "filter_env_decay", "filter_env_sustain", "filter_env_release", "filter_env_velocity"],
-            ),
-            ("Amp Envelope", "", &["amp_env_attack", "amp_env_decay", "amp_env_sustain", "amp_env_release", "amp_env_velocity"]),
-            ("LFO", "", &["lfo_shape", "lfo_rate", "lfo_sync", "lfo_retrigger", "lfo_tilt"]),
-            (
-                "Modulation",
-                "",
-                &[
-                    "pitch_mod",
-                    "pitch_mod_source",
-                    "osc1_shape_mod",
-                    "osc1_shape_mod_source",
-                    "osc2_shape_mod",
-                    "osc2_shape_mod_source",
-                    "osc2_warp_mod",
-                    "osc2_warp_mod_source",
-                    "mod_wheel",
-                    "mod_wheel_amt",
-                    "mod_wheel_dest",
-                ],
-            ),
+            ("space_fx_mode", ""),
+            ("space_fx_amount", ""),
+            ("space_fx_param1", "Space FX Time"),
+            ("space_fx_param2", second),
+            ("space_fx_echo_tempo_sync", ""),
         ],
     );
-    let ix = index(controls);
     if let Some(&enable) = ix.get("seq_enable") {
         rows.push(Row { special: Some(Special::Seq), ..Row::heading("Sequencer", Some(enable)) });
     }
-    rows.extend(grouped_rows(
-        controls,
-        &[
-            ("Chorus", "chorus_enable", &["chorus_mode", "chorus_param1"]),
-            ("Mod FX", "mod_fx_enable", &["mod_fx_mode", "mod_fx_param1", "mod_fx_param2"]),
-            ("Space FX", "", &["space_fx_mode", "space_fx_amount", "space_fx_param1", "space_fx_param2", "space_fx_echo_tempo_sync"]),
-            ("Output", "", &["master_volume"]),
-        ],
-    ));
     rows
 }
 
@@ -2633,6 +2684,11 @@ mod tests {
         assert!(missing.is_empty(), "left out of the tree: {missing:?}");
         let seq = rows.iter().find(|r| r.special == Some(Special::Seq)).expect("sequencer line");
         assert_eq!(row_text(&controls, seq), "Sequencer, off, 16 steps, 1/16 note, forward. Enter to edit");
+        // The manual's names for the effect parameters (the capture's Space FX is Echo).
+        let text: Vec<String> = rows.iter().map(|r| row_text(&controls, r)).collect();
+        assert!(text.contains(&"Space FX Feedback, 50".to_string()), "{text:?}");
+        assert!(text.contains(&"Mod FX Rate, 0.15 Hz".to_string()));
+        assert!(text.contains(&"Chorus Intensity, 51".to_string()));
         println!("{}", anthem_summary(&controls));
     }
 

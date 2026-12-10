@@ -328,7 +328,7 @@ When you change a value, you hear the new value, read back from Opal, and the ro
 
 ## The Anthem tree
 
-Anthem's panel as a tree: Voice, Oscillator 1 and 2, Mixer, Filter, Filter Envelope, Amp Envelope, LFO, Modulation, Sequencer, Chorus, Mod FX, Space FX and Output. It includes the controls REAPER can't reach: the voice mode, legato, the modulation sources, the LFO's sync and retrigger, and the effect modes. Its presets come from Anthem's preset files, so the Presets window lists them; saving a preset from UAD Access doesn't work yet.
+Anthem's panel as a tree, in the order of UA's manual: Oscillator 1 and 2 (each with its shape modulation; oscillator 2 also with its warp, sync or ring), Pitch Mod, Mixer, Filter (drive, cutoff, resonance, growl, then its modulation: envelope, LFO, key tracking, high pass and To HP), Filter Envelope, Amp Envelope, LFO, Voice (mode, legato, unison detune, glide, tuning and volume), Wheels (mod wheel, its destination and amount, pitch bend range), Chorus, Mod FX, Space FX and Sequencer. The effect parameters have the manual's names: Chorus Intensity, Mod FX Rate and Intensity, Space FX Time, and Space FX Feedback with Echo or Tone with the reverbs. It includes the controls REAPER can't reach: the voice mode, legato, the modulation sources, the LFO's sync and retrigger, and the effect modes. Its presets come from Anthem's preset files, so the Presets window lists them; saving a preset from UAD Access doesn't work yet.
 
 The **Sequencer** is one line, for example "Sequencer, off, 16 steps, 1/16 note, forward. Enter to edit". Ctrl+Left and Ctrl+Right switch the sequencer on and off, and Enter opens the sequencer editor.
 
