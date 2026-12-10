@@ -22,6 +22,102 @@ pub fn bundle_path(factory_root: &str) -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
+/// The page code of an installed plug-in, by plug-in id (for plug-ins whose server has no
+/// preset area, so no factory folder is reported).
+pub fn bundle_for(plugin_id: &str) -> Option<PathBuf> {
+    let common = std::env::var_os("CommonProgramFiles")?;
+    let p = PathBuf::from(common)
+        .join("Universal Audio")
+        .join("Plug-Ins")
+        .join(format!("{plugin_id}.lunacomponent"))
+        .join("gui.bundle")
+        .join("Contents")
+        .join("Resources")
+        .join("html")
+        .join("bundle.js");
+    p.exists().then_some(p)
+}
+
+/// Opal's Multi-Seg templates, read from its page code (they are not ours to copy): the page
+/// lists them as "./ENV-ADSR.json":312, ... and embeds each, in that module order, as
+/// e.exports=JSON.parse('{... "data":{"controls":{"multiseg1_end":...}}}'). Returns (name,
+/// [(suffix after "multiseg1", real value)]) in the page's menu order (multisegTemplateFilenames
+/// order is not kept; module order is alphabetical).
+pub fn opal_mseg_templates(bundle: &Path) -> Vec<(String, Vec<(String, serde_json::Value)>)> {
+    let Ok(bytes) = std::fs::read(bundle) else { return Vec::new() };
+    let text = String::from_utf8_lossy(&bytes);
+    // The file names with their module ids, sorted by id.
+    let mut names: Vec<(u32, String)> = Vec::new();
+    let mut rest: &str = &text;
+    while let Some(i) = rest.find("\"./") {
+        let after = &rest[i + 3..];
+        if let Some(end) = after.find(".json\":") {
+            let name = &after[..end];
+            let id: String = after[end + 7..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !name.contains('/') && name.len() < 40 && name.chars().all(|c| c.is_ascii_uppercase() || c == '-' || c.is_ascii_digit()) {
+                if let Ok(id) = id.parse() {
+                    if !names.iter().any(|(_, n)| n == name) {
+                        names.push((id, name.to_string()));
+                    }
+                }
+            }
+        }
+        rest = &rest[i + 3..];
+    }
+    names.sort();
+    // The embedded templates, in file order: JSON.parse('...') strings holding multiseg1_end.
+    let mut templates: Vec<serde_json::Value> = Vec::new();
+    let needle = b"e.exports=JSON.parse(";
+    let mut pos = 0;
+    while let Some(off) = bytes[pos..].windows(needle.len()).position(|w| w == needle) {
+        let start = pos + off + needle.len();
+        pos = start;
+        let Some((json, end)) = js_string(&bytes, start) else { continue };
+        pos = end;
+        if !json.contains("\"multiseg1_end\"") {
+            continue;
+        }
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) {
+            templates.push(v);
+        }
+    }
+    if names.len() != templates.len() {
+        return Vec::new();
+    }
+    names
+        .into_iter()
+        .zip(templates)
+        .map(|((_, file), v)| {
+            let mut values = Vec::new();
+            if let Some(controls) = v.pointer("/data/controls").and_then(|c| c.as_object()) {
+                for (id, c) in controls {
+                    if let (Some(suffix), Some(real)) = (id.strip_prefix("multiseg1"), c.pointer("/properties/real_value")) {
+                        values.push((suffix.to_string(), real.clone()));
+                    }
+                }
+            }
+            (template_name(&file), values)
+        })
+        .collect()
+}
+
+/// "SEQ-STEPPED-MINOR" -> "Sequence Stepped Minor", "ENV-ADSR" -> "Envelope ADSR".
+fn template_name(file: &str) -> String {
+    file.split('-')
+        .map(|w| match w {
+            "ENV" => "Envelope".to_string(),
+            "SEQ" => "Sequence".to_string(),
+            "LFO" | "ADSR" => w.to_string(),
+            "TRI" => "Triangle".to_string(),
+            _ => {
+                let mut c = w.chars();
+                c.next().map(|f| f.to_string() + &c.as_str().to_lowercase()).unwrap_or_default()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Read a JavaScript string literal (double or single quotes; the minifier uses single
 /// quotes when the text contains double quotes) starting at `s[i]`. Returns the text and the
 /// index after the closing quote.
@@ -130,5 +226,21 @@ mod tests {
         println!("{:?}
 None: {:?}", ts, cat.get("None"));
         assert!(ts.description.starts_with("The green"));
+    }
+
+    /// Opal's 13 Multi-Seg templates, from its installed page code (skipped when not installed).
+    #[test]
+    fn opal_templates() {
+        let Some(b) = bundle_for("uaudio_opal") else { return };
+        let t = opal_mseg_templates(&b);
+        for (name, values) in &t {
+            let end = values.iter().find(|(k, _)| k == "_end").map(|(_, v)| v.to_string()).unwrap_or_default();
+            println!("{name}: {} values, end {end}", values.len());
+        }
+        assert_eq!(t.len(), 13);
+        assert_eq!(t[0].0, "Envelope ADSR");
+        assert!(t.iter().any(|(n, _)| n == "Sequence Stepped Minor"));
+        // Each has the settings and all 32 segments' four values.
+        assert!(t.iter().all(|(_, v)| v.len() >= 6 + 32 * 4));
     }
 }

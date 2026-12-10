@@ -304,6 +304,26 @@ REAPER sees only 81 of Opal's 534 controls. Hidden are its modulation matrix, it
 
 Ctrl+Shift+C speaks a summary: the three oscillators, the filters, how many modulation slots are in use, and the effects.
 
+### The Multi-Seg editor
+
+Press Enter on "Multi-Seg 1" or "Multi-Seg 2" in the tree, or on one of its segments, to open the Multi-Seg editor. It shows the whole Multi-Seg as a grid, the way OSARA reads envelope points, so you can work through the segments quickly:
+
+- **Settings:** gate source (trigger), sync, speed, loop, end and release. Ctrl+Up and Ctrl+Down change the selected one.
+- **Segments:** the grid. Each row is a segment, and Left and Right choose the column: Rate, Level, Shape or Gate. A row reads the current column first, for example "Segment 2 of 4, level 24 semitones, two octaves; rate 1/8, shape 50, gate 50%". The End segment says "end", and segments past End say "not played".
+    - Up and Down move between segments and stay in the same column, so you can compare one value across the segments. Home and End go to the first and last segment.
+    - Left and Right move to another column and say its name and value.
+    - Ctrl+Up and Ctrl+Down (or Ctrl+Right and Ctrl+Left) change the current cell; add Shift for bigger steps. You hear only the new value, with its musical meaning for levels ("7 semitones, fifth") and its kind for shapes ("0, linear", "100, steps at the end").
+    - F2 moves to "Type a value" with the current value, to type a new one; Enter applies it.
+- **Type a value:** type a value for the current cell or setting and press Enter, for example `1/8` for a synced rate, `7` for a level or `50` for a gate.
+- **Set for all segments:** gives every segment in use (1 to End) the current cell's value, for example all gates 50%.
+- **End here:** makes the selected segment the last one.
+- **Copy to Multi-Seg 2** (or 1): copies this Multi-Seg's settings and all its segments into the other one.
+- **Load template...:** a menu of Opal's 13 ready-made shapes: Envelope ADSR and Complex; LFO Ramp Down, Ramp Up, Sine, Square and Triangle; Pump Fast, Medium and Slow; Sequence Acid, Stepped Major and Stepped Minor. They come from your installed Opal.
+- **Summary** (or Ctrl+Shift+C in this window): for example "Multi-Seg 1: 4 segments, loop on, sync on, speed 1x, trigger FREE. Levels 12, 24, 12, 0."
+- **Close:** Escape does the same.
+
+When you change a value, the row you're on keeps its old text until you move away; what you hear is the new value, read back from Opal.
+
 ## When it can't find the plug-in
 
 - **"No supported UA plug-in on the selected track":** select the track that has Paradise, Electra 88, Waterfall B3, the Minimoog, Ravel, PolyMAX, Opal, Topline Vocal Suite or Topline Vocal Tune, or focus its FX window. Other UA plug-ins aren't supported yet.

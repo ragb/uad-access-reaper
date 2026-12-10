@@ -32,6 +32,8 @@ pub enum Origin {
     Slider,
     List,
     Typed,
+    /// The Multi-Seg editor: only the new value is spoken.
+    Editor,
 }
 
 enum Request {
@@ -44,6 +46,9 @@ enum Request {
     SetChoices { ids: Vec<String>, values: Vec<String>, label: String },
     /// Paradise: put a control in automation slot `n` (1-24), or empty it ("").
     AssignSlot { n: u8, target: String },
+    /// Set many controls' real values in one command (Opal Multi-Seg templates, copy, "set
+    /// for all"); `message` is said when done.
+    SetReal { pairs: Vec<(String, Value)>, message: String },
     /// Write Topline Vocal Tune's note bitmasks (control id, value); `note` is the pitch class
     /// that was toggled (say its new state), or None (say the whole list).
     SetNotes { set: crate::profile::NoteSet, masks: Vec<(String, f64)>, note: Option<u8> },
@@ -93,6 +98,10 @@ impl Session {
 
     pub fn set_notes(&self, set: crate::profile::NoteSet, masks: Vec<(String, f64)>, note: Option<u8>) {
         let _ = self.tx.send(Request::SetNotes { set, masks, note });
+    }
+
+    pub fn set_real(&self, pairs: Vec<(String, Value)>, message: String) {
+        let _ = self.tx.send(Request::SetReal { pairs, message });
     }
 
     pub fn assign_slot(&self, n: u8, target: String) {
@@ -272,6 +281,13 @@ impl Worker {
             Request::SetNotes { set, masks, note } => {
                 let ev = self.set_notes(set, &masks, note).unwrap_or_else(|e| Event::Failed(e.to_string()));
                 for (id, _) in &masks {
+                    self.discard_pushes(id);
+                }
+                return ev;
+            }
+            Request::SetReal { pairs, message } => {
+                let ev = self.set_real(&pairs, message).unwrap_or_else(|e| Event::Failed(e.to_string()));
+                for (id, _) in &pairs {
                     self.discard_pushes(id);
                 }
                 return ev;
@@ -560,6 +576,31 @@ impl Worker {
             None => format!("{}: {}", set.spoken(), crate::profile::note_set_text(&self.controls, set)),
         };
         let message = if changed.is_empty() { format!("No change, {message}") } else { message };
+        Ok(Event::Moved { controls: changed, message, follow: String::new() })
+    }
+
+    /// Set many real values with one set_effect_controls command, as Opal's page does for its
+    /// Multi-Seg templates and copy/paste; then read them back and report the changed ones.
+    fn set_real(&mut self, pairs: &[(String, Value)], message: String) -> uapw::Result<Event> {
+        let payload: Vec<Value> = pairs
+            .iter()
+            .filter(|(id, _)| self.find(id).is_ok())
+            .map(|(id, v)| serde_json::json!({"control": id, "data": v, "property": "real_value"}))
+            .collect();
+        if payload.is_empty() {
+            return Ok(Event::Failed("Nothing to set.".into()));
+        }
+        self.client.post("/effect/commands/set_effect_controls", &Value::Array(payload))?;
+        let mut changed = Vec::new();
+        for (id, _) in pairs {
+            let Ok(i) = self.find(id) else { continue };
+            let before = self.controls[i].string_value.clone();
+            self.refresh(i)?;
+            if self.controls[i].string_value != before {
+                changed.push(self.controls[i].clone());
+            }
+        }
+        let message = if changed.is_empty() { format!("{message}; nothing changed") } else { message };
         Ok(Event::Moved { controls: changed, message, follow: String::new() })
     }
 
