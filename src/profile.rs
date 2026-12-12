@@ -1989,6 +1989,121 @@ fn anthem_summary(controls: &[Control]) -> String {
     )
 }
 
+// ------------------------------------------------------------------ Meters
+//
+// Ctrl+J speaks the plug-in's output level, Ctrl+Shift+J all its level and gain-reduction
+// meters, as OSARA's J/K report a track's peak. The values come from the plug-in's own meters
+// (/effect/meters/<id>: {"level": [value]}), read a few times and the highest kept.
+
+/// How a meter's value reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MeterScale {
+    /// Linear amplitude, 1.0 = 0 dBFS (Paradise's page: clip at 1, 20·log10 for dB).
+    Amplitude,
+    /// A gain factor applied by a gate or compressor (Paradise's gate: -20·log10 = dB reduced).
+    Reduction,
+    /// A lamp: on at 0.5 or more (Minimoog's overload light).
+    Light,
+}
+
+/// A meter as spoken: its label and its channels (one or two ids).
+pub struct MeterGroup {
+    pub label: &'static str,
+    pub ids: &'static [&'static str],
+    pub scale: MeterScale,
+}
+
+const fn level(label: &'static str, ids: &'static [&'static str]) -> MeterGroup {
+    MeterGroup { label, ids, scale: MeterScale::Amplitude }
+}
+const fn reduction(label: &'static str, id: &'static [&'static str]) -> MeterGroup {
+    MeterGroup { label, ids: id, scale: MeterScale::Reduction }
+}
+
+const PARADISE_METERS: [MeterGroup; 7] = [
+    level("Input", &["input_meter_l", "input_meter_r"]),
+    reduction("Gate", &["gate_gr"]),
+    level("Pre-FX out", &["prefx_output_meter_l", "prefx_output_meter_r"]),
+    level("Amp out", &["amp_output_meter_l", "amp_output_meter_r"]),
+    reduction("Pre-FX gate pedal", &["prefx_gate_pedal_gr"]),
+    reduction("Post-FX gate pedal", &["postfx_gate_pedal_gr"]),
+    level("Output", &["output_meter_l", "output_meter_r"]),
+];
+const ELECTRA_METERS: [MeterGroup; 2] =
+    [level("Amp", &["meter_amp_level_ch1", "meter_amp_level_ch2"]), level("Output", &["meter_master_output_ch1", "meter_master_output_ch2"])];
+const WATERFALL_METERS: [MeterGroup; 3] = [
+    level("Rotary in", &["rotary_input_meter"]),
+    level("Rotary out", &["rotary_output_meter_ch1", "rotary_output_meter_ch2"]),
+    level("Output", &["output_meter_ch1", "output_meter_ch2"]),
+];
+const MINIMOOG_METERS: [MeterGroup; 1] = [MeterGroup { label: "Overload light", ids: &["ovl"], scale: MeterScale::Light }];
+const VOCAL_SUITE_METERS: [MeterGroup; 2] = [level("Input", &["meter_input_level"]), level("Output", &["meter_output_level"])];
+const OPAL_METERS: [MeterGroup; 3] = [
+    level("Insert FX in", &["insert_fx_input_meter"]),
+    level("Insert FX out", &["insert_fx_output_meter"]),
+    level("Output", &["output_meter_l", "output_meter_r"]),
+];
+const POLYMAX_METERS: [MeterGroup; 1] = [level("Output", &["output_meter_l", "output_meter_r"])];
+const ANTHEM_METERS: [MeterGroup; 2] =
+    [level("Filter in", &["filter_input_meter"]), level("Output", &["output_meter_l", "output_meter_r"])];
+
+/// The plug-in's meters, in signal order (the output one is labelled "Output", or is the
+/// only one).
+pub fn meter_groups(plugin: Plugin) -> &'static [MeterGroup] {
+    match plugin {
+        Plugin::Paradise => &PARADISE_METERS,
+        Plugin::Electra => &ELECTRA_METERS,
+        Plugin::Waterfall => &WATERFALL_METERS,
+        Plugin::Minimoog => &MINIMOOG_METERS,
+        Plugin::VocalSuite => &VOCAL_SUITE_METERS,
+        Plugin::Opal => &OPAL_METERS,
+        Plugin::PolyMax => &POLYMAX_METERS,
+        Plugin::Anthem => &ANTHEM_METERS,
+        Plugin::Ravel | Plugin::VocalTune => &[],
+    }
+}
+
+/// The meter Ctrl+J reads: "Output", or the only one.
+pub fn main_meter(plugin: Plugin) -> Option<&'static MeterGroup> {
+    let groups = meter_groups(plugin);
+    groups.iter().find(|g| g.label == "Output").or(if groups.len() == 1 { groups.first() } else { None })
+}
+
+fn db_text(db: f64) -> String {
+    let r = (db * 10.0).round() / 10.0;
+    if r > 0.0 { format!("+{r:.1}") } else if r == 0.0 { "0.0".into() } else { format!("{r:.1}") }
+}
+
+/// One meter as spoken, from its channels' values: "Output -12.3 dB"; "Output -12.3, -11.8 dB";
+/// "Output silent"; "Output +0.4 dB, clipping"; "Gate reducing 6.0 dB"; "Gate no reduction";
+/// "Overload light on".
+pub fn meter_text(g: &MeterGroup, values: &[f64]) -> String {
+    match g.scale {
+        MeterScale::Light => format!("{} {}", g.label, if values.iter().any(|v| *v >= 0.5) { "on" } else { "off" }),
+        MeterScale::Reduction => {
+            // The strongest reduction (lowest gain) of its channels.
+            let gain = values.iter().copied().fold(1.0f64, f64::min).max(1e-7);
+            let db = -20.0 * gain.log10();
+            if db < 0.05 { format!("{} no reduction", g.label) } else { format!("{} reducing {:.1} dB", g.label, db) }
+        }
+        MeterScale::Amplitude => {
+            // Below -60 dB (where UA's meters stop) is silence.
+            let dbs: Vec<Option<f64>> = values.iter().map(|v| (*v >= 0.001).then(|| 20.0 * v.log10())).collect();
+            if dbs.iter().all(Option::is_none) {
+                return format!("{} silent", g.label);
+            }
+            let clip = if values.iter().any(|v| *v >= 1.0) { ", clipping" } else { "" };
+            let text: Vec<String> = dbs.iter().map(|d| d.map_or("silent".into(), db_text)).collect();
+            let same = text.windows(2).all(|w| w[0] == w[1]);
+            if same || text.len() == 1 {
+                format!("{} {} dB{clip}", g.label, text[0])
+            } else {
+                format!("{} {} dB{clip}", g.label, text.join(", "))
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------ Minimoog
 
 /// Minimoog as a tree, in the order of its front panel. A flat panel (no slots or models);
@@ -2709,5 +2824,21 @@ mod tests {
         assert!(g.owns("seq_swing") && !g.owns("lfo_rate"));
         assert_eq!(Grid::from_code(Grid::Seq.code()), Some(Grid::Seq));
         assert_eq!(Grid::from_code(Grid::Mseg(2).code()), Some(Grid::Mseg(2)));
+    }
+
+    /// How meter readings are spoken.
+    #[test]
+    fn meter_readouts() {
+        let out = main_meter(Plugin::Paradise).expect("Paradise output");
+        assert_eq!(meter_text(out, &[0.25, 0.25]), "Output -12.0 dB");
+        assert_eq!(meter_text(out, &[0.25, 0.5]), "Output -12.0, -6.0 dB");
+        assert_eq!(meter_text(out, &[0.0, 0.0]), "Output silent");
+        assert_eq!(meter_text(out, &[1.05, 0.9]), "Output +0.4, -0.9 dB, clipping");
+        let gate = &meter_groups(Plugin::Paradise)[1];
+        assert_eq!(meter_text(gate, &[0.5]), "Gate reducing 6.0 dB");
+        assert_eq!(meter_text(gate, &[1.0]), "Gate no reduction");
+        assert_eq!(meter_text(&meter_groups(Plugin::Minimoog)[0], &[1.0]), "Overload light on");
+        assert!(main_meter(Plugin::Ravel).is_none());
+        assert_eq!(main_meter(Plugin::Minimoog).map(|g| g.label), Some("Overload light"));
     }
 }

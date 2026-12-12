@@ -54,6 +54,8 @@ enum Request {
     SetNotes { set: crate::profile::NoteSet, masks: Vec<(String, f64)>, note: Option<u8> },
     LoadPreset { uid: String },
     SavePreset { name: String },
+    /// Speak the plug-in's meters: the output one, or all of them.
+    Meters { all: bool },
 }
 
 pub enum Event {
@@ -118,6 +120,11 @@ impl Session {
 
     pub fn load_preset(&self, uid: &str) {
         let _ = self.tx.send(Request::LoadPreset { uid: uid.to_string() });
+    }
+
+    /// Speak the plug-in's output meter (Ctrl+J), or all its meters (Ctrl+Shift+J).
+    pub fn meters(&self, all: bool) {
+        let _ = self.tx.send(Request::Meters { all });
     }
 
     pub fn save_preset(&self, name: String) {
@@ -275,6 +282,9 @@ impl Worker {
             }
             Request::SavePreset { name } => {
                 return self.save_preset(&name).unwrap_or_else(|e| Event::Failed(e.to_string()));
+            }
+            Request::Meters { all } => {
+                return self.read_meters(all).unwrap_or_else(|e| Event::Failed(e.to_string()));
             }
             Request::Move { from, to } => {
                 let ev = match self.move_effect(&from, &to) {
@@ -494,6 +504,48 @@ impl Worker {
         let (uid, now) = (self.current_preset_uid(), self.current_preset_name());
         let message = if found { format!("Saved preset {name}") } else { format!("The preset list has no user preset called {name}; saving may have failed.") };
         Ok(Event::Preset { uid, name: now, message: Some(message) })
+    }
+
+    /// Read the meters a few times (the plug-in updates them about 25 times a second) and say
+    /// each one's highest reading, so a short peak between two reads isn't missed.
+    fn read_meters(&mut self, all: bool) -> uapw::Result<Event> {
+        use crate::profile::{main_meter, meter_groups, meter_text, Plugin};
+        let Some(plugin) = Plugin::from_id(&self.plugin_id) else { return Ok(Event::Say(String::new())) };
+        let groups: Vec<&crate::profile::MeterGroup> =
+            if all { meter_groups(plugin).iter().collect() } else { main_meter(plugin).into_iter().collect() };
+        if groups.is_empty() {
+            return Ok(Event::Say("This plug-in has no level meters.".into()));
+        }
+        let ids: Vec<&str> = groups.iter().flat_map(|g| g.ids.iter().copied()).collect();
+        let paths: Vec<String> = ids.iter().map(|id| format!("/effect/meters/{id}")).collect();
+        let mut best: Vec<Option<f64>> = vec![None; ids.len()];
+        for round in 0..4 {
+            if round > 0 {
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            for (i, r) in self.client.get_many(&paths)?.into_iter().enumerate() {
+                if let Some(v) = r.ok().and_then(|d| d.pointer("/properties/level/value/0").and_then(Value::as_f64)) {
+                    // Reduction meters: the lowest gain is the strongest; others: the highest.
+                    let reduce = groups.iter().any(|g| g.scale == crate::profile::MeterScale::Reduction && g.ids.contains(&ids[i]));
+                    best[i] = Some(match best[i] {
+                        Some(b) if reduce => b.min(v),
+                        Some(b) => b.max(v),
+                        None => v,
+                    });
+                }
+            }
+        }
+        let mut parts = Vec::new();
+        let mut k = 0;
+        for g in groups {
+            let values: Vec<f64> = best[k..k + g.ids.len()].iter().flatten().copied().collect();
+            k += g.ids.len();
+            // A meter this version of the plug-in doesn't have (Paradise 1 has no gate).
+            if !values.is_empty() {
+                parts.push(meter_text(g, &values));
+            }
+        }
+        Ok(Event::Say(if parts.is_empty() { "Could not read the meters.".into() } else { parts.join(". ") }))
     }
 
     fn control_value(&self, id: &str) -> Option<&Control> {
