@@ -428,6 +428,11 @@ pub fn load_presets(client: &mut Client, plugin_id: &str) -> Result<Vec<Preset>>
             });
         }
     }
+    // The server lists only the presets it found when it started: a preset saved since (by
+    // UAD Access or the plug-in's window) is loadable by its uid but missing from the list.
+    // Add the user preset files it doesn't list.
+    let known: std::collections::HashSet<String> = out.iter().map(|p| p.uid.clone()).collect();
+    out.extend(file_presets(plugin_id).into_iter().filter(|p| p.user && !known.contains(&p.uid)));
     Ok(out)
 }
 
@@ -511,6 +516,69 @@ pub fn file_presets(plugin_id: &str) -> Vec<Preset> {
         .collect();
     out.sort_by(|a, b| a.user.cmp(&b.user).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     out
+}
+
+/// What a preset of this plug-in holds, from one of its factory preset files: the control ids
+/// (sound settings, not setup such as master tuning or MIDI channels) and the private data
+/// names. None when there are no factory files to learn it from.
+pub fn preset_fields(plugin_id: &str) -> Option<(std::collections::HashSet<String>, Vec<String>)> {
+    let (doc, _) = preset_files(plugin_id).into_iter().find(|(_, user)| !user)?;
+    let controls = doc["chunk"]["controls"].as_object()?.keys().cloned().collect();
+    let private = doc["chunk"]["private_data"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
+    Some((controls, private))
+}
+
+/// A new preset uid: 32 hex digits, as UA's.
+fn new_uid() -> String {
+    let g = unsafe { windows::Win32::System::Com::CoCreateGuid() }.unwrap_or_default();
+    let mut s = format!("{:08x}{:04x}{:04x}", g.data1, g.data2, g.data3);
+    for b in g.data4 {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+/// A file name for a preset name (Windows forbids <>:"/\|?* and trailing dots or spaces).
+fn file_name(name: &str) -> String {
+    let s: String = name.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).collect();
+    let s = s.trim_end_matches(['.', ' ']).to_string();
+    if s.is_empty() { "Preset".into() } else { s }
+}
+
+/// Write a user preset file in UA's format (as the plug-ins' own Save writes it):
+/// {plugin_id, version, uid, name, chunk: {controls: {id: {real_value}}, private_data,
+/// ua_chunk_version}} into Documents\Universal Audio\Presets\Plug-Ins\<id>. Refuses to
+/// replace an existing user preset of that name. Returns the new uid.
+pub fn write_user_preset(
+    plugin_id: &str,
+    name: &str,
+    controls: &[(String, Value)],
+    private: serde_json::Map<String, Value>,
+) -> std::result::Result<String, String> {
+    let Some(dir) = documents_dir().map(|d| d.join("Universal Audio").join("Presets").join("Plug-Ins").join(plugin_id)) else {
+        return Err("Could not find your Documents folder.".into());
+    };
+    if preset_files(plugin_id).iter().any(|(v, user)| *user && v["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name))) {
+        return Err(format!("A user preset called {name} already exists. Choose another name."));
+    }
+    let path = dir.join(format!("{}.json", file_name(name)));
+    if path.exists() {
+        return Err(format!("A preset file called {} already exists. Choose another name.", file_name(name)));
+    }
+    let uid = new_uid();
+    let mut chunk = serde_json::Map::new();
+    let ctl: serde_json::Map<String, Value> =
+        controls.iter().map(|(id, v)| (id.clone(), serde_json::json!({ "real_value": v }))).collect();
+    chunk.insert("controls".into(), Value::Object(ctl));
+    if !private.is_empty() {
+        chunk.insert("private_data".into(), Value::Object(private));
+    }
+    chunk.insert("ua_chunk_version".into(), Value::from(1));
+    let doc = serde_json::json!({ "plugin_id": plugin_id, "version": 1, "uid": uid, "name": name, "chunk": chunk });
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create the presets folder: {e}"))?;
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| format!("Could not write the preset file: {e}"))?;
+    Ok(uid)
 }
 
 /// The contents of the preset file with this uid, to pass to SET_PRESET.
