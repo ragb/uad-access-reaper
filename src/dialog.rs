@@ -2346,6 +2346,11 @@ pub fn translate_accel(msg: &MSG) -> i32 {
                 }
                 return 1;
             }
+            // Ctrl+J: the output meter; Ctrl+Shift+J: all the plug-in's meters (as OSARA's J).
+            if ctrl && !alt && vk == b'J' as u16 {
+                d.session.meters(shift);
+                return 1;
+            }
             // Ctrl+Shift+C anywhere in the window: the whole chain.
             if ctrl && shift && !alt && vk == b'C' as u16 {
                 return 3_000 + push_say(d.chain_summary());

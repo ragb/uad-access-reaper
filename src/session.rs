@@ -54,6 +54,8 @@ enum Request {
     SetNotes { set: crate::profile::NoteSet, masks: Vec<(String, f64)>, note: Option<u8> },
     LoadPreset { uid: String },
     SavePreset { name: String },
+    /// Speak the plug-in's meters: the output one, or all of them.
+    Meters { all: bool },
 }
 
 pub enum Event {
@@ -118,6 +120,11 @@ impl Session {
 
     pub fn load_preset(&self, uid: &str) {
         let _ = self.tx.send(Request::LoadPreset { uid: uid.to_string() });
+    }
+
+    /// Speak the plug-in's output meter (Ctrl+J), or all its meters (Ctrl+Shift+J).
+    pub fn meters(&self, all: bool) {
+        let _ = self.tx.send(Request::Meters { all });
     }
 
     pub fn save_preset(&self, name: String) {
@@ -275,6 +282,9 @@ impl Worker {
             }
             Request::SavePreset { name } => {
                 return self.save_preset(&name).unwrap_or_else(|e| Event::Failed(e.to_string()));
+            }
+            Request::Meters { all } => {
+                return self.read_meters(all).unwrap_or_else(|e| Event::Failed(e.to_string()));
             }
             Request::Move { from, to } => {
                 let ev = match self.move_effect(&from, &to) {
@@ -494,6 +504,11 @@ impl Worker {
         let (uid, now) = (self.current_preset_uid(), self.current_preset_name());
         let message = if found { format!("Saved preset {name}") } else { format!("The preset list has no user preset called {name}; saving may have failed.") };
         Ok(Event::Preset { uid, name: now, message: Some(message) })
+    }
+
+    /// Speak the meters (crate::meters): the output one, or all of them.
+    fn read_meters(&mut self, all: bool) -> uapw::Result<Event> {
+        Ok(Event::Say(crate::meters::read(&mut self.client, &self.plugin_id, all)?))
     }
 
     /// Save a user preset file with what a preset of this plug-in holds (the controls and
