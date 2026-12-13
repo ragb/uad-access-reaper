@@ -173,13 +173,13 @@ fn supported_id(ident: &str) -> Option<String> {
     plugin_id_from_ident(ident).filter(|id| crate::profile::is_supported(id))
 }
 
-fn describe_fx(track: *mut raw::MediaTrack, fx: c_int) -> Option<TargetFx> {
+fn describe_fx(track: *mut raw::MediaTrack, fx: c_int, any: bool) -> Option<TargetFx> {
     let r = reaper();
     unsafe {
         let ident = read_buf(4096, |b, n| {
             r.TrackFX_GetNamedConfigParm(track, fx, c"fx_ident".as_ptr(), b, n)
         })?;
-        let plugin_id = supported_id(&ident)?;
+        let plugin_id = if any { plugin_id_from_ident(&ident)? } else { supported_id(&ident)? };
         let fx_name = read_buf(512, |b, n| r.TrackFX_GetFXName(track, fx, b, n)).unwrap_or_default();
         let track_name = read_buf(512, |b, n| r.GetTrackName(track, b, n)).unwrap_or_default();
         let track_number = r.GetMediaTrackInfo_Value(track, c"IP_TRACKNUMBER".as_ptr()) as i32;
@@ -206,6 +206,15 @@ fn describe_fx(track: *mut raw::MediaTrack, fx: c_int) -> Option<TargetFx> {
 /// 1. the FX whose window has focus (or is still open), if it is supported;
 /// 2. otherwise the first supported one on the first selected track: its FX, then its input FX.
 pub fn find_target() -> Result<TargetFx, String> {
+    find_ua(false)
+}
+
+/// The same for any UA plug-in, supported or not (the meter actions).
+pub fn find_any_ua() -> Result<TargetFx, String> {
+    find_ua(true)
+}
+
+fn find_ua(any: bool) -> Result<TargetFx, String> {
     let r = reaper();
     unsafe {
         let (mut tn, mut item, mut fx) = (0, 0, 0);
@@ -214,19 +223,23 @@ pub fn find_target() -> Result<TargetFx, String> {
         if kind & 1 != 0 && item < 0 {
             let track = r.CSurf_TrackFromID(tn, false);
             if !track.is_null() {
-                if let Some(t) = describe_fx(track, fx) {
+                if let Some(t) = describe_fx(track, fx, any) {
                     return Ok(t);
                 }
             }
         }
         let track = r.GetSelectedTrack(std::ptr::null_mut(), 0);
+        if track.is_null() && any {
+            return Err("No track selected, and no UA plug-in window in focus.".into());
+        }
         if track.is_null() {
             return Err("No track selected, and no supported UA plug-in window in focus. Supported: Paradise Guitar Studio, Electra 88, Waterfall B3, Minimoog, Ravel, PolyMAX, Opal, Anthem, Topline Vocal Suite and Topline Vocal Tune.".into());
         }
         // The track's FX, then its input FX (where an amp sim often sits while recording).
         let fx = (0..r.TrackFX_GetCount(track)).chain((0..r.TrackFX_GetRecCount(track)).map(|i| i | INPUT_FX));
-        let mut found: Vec<TargetFx> = fx.filter_map(|i| describe_fx(track, i)).collect();
+        let mut found: Vec<TargetFx> = fx.filter_map(|i| describe_fx(track, i, any)).collect();
         match found.len() {
+            0 if any => Err("No UA plug-in on the selected track.".into()),
             0 => Err("No supported UA plug-in on the selected track. Supported: Paradise Guitar Studio, Electra 88, Waterfall B3, Minimoog, Ravel, PolyMAX, Opal, Anthem, Topline Vocal Suite and Topline Vocal Tune.".into()),
             1 => Ok(found.remove(0)),
             // Several: let the user choose, as OSARA's FX parameters dialog does.

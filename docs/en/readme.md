@@ -51,11 +51,13 @@ To uninstall a standard installation, use "UAD Access for REAPER" in Windows' In
 
 ## Actions
 
-UAD Access adds three actions to REAPER's Action List. They have no keyboard shortcut by default, so assign your own: in the Actions window, search for "UAD Access", select the action, and choose "Add" under Shortcuts.
+UAD Access adds five actions to REAPER's Action List. They have no keyboard shortcut by default, so assign your own: in the Actions window, search for "UAD Access", select the action, and choose "Add" under Shortcuts.
 
 - **UAD Access: Open controls of the supported UA plug-in in focus or on the selected track.** Opens the controls window. It acts on the supported plug-in whose FX window has focus. If none has focus, it looks at the first selected track, in its FX and then its input FX. With one supported plug-in there, it opens that one. With several, a menu lists them, as OSARA's FX parameters command does: arrow to the one you want and press Enter, or Escape to cancel. Input FX are marked "(input FX)" in the menu, and the window title says "input FX" when it's on one. The Presets and diagnostic capture actions choose the same way.
 - **UAD Access: Presets of the supported UA plug-in in focus or on the selected track.** Opens the Presets window, with the controls window behind it.
 - **UAD Access: Save a diagnostic capture of the supported UA plug-in in focus or on the selected track.** Writes a text file describing the plug-in and everything UAD Access sees, and tells you where it saved it. Send that file to the developer when something doesn't work.
+- **UAD Access: Speak the output meter of the UA plug-in in focus or on the selected track.** Speaks the plug-in's output meter, as OSARA's J key speaks a track's peak. This works with any UA plug-in that has meters, not only the supported ones (see "Meters" below).
+- **UAD Access: Speak all meters of the UA plug-in in focus or on the selected track.** Speaks every meter the plug-in has, in order.
 
 ## The controls window
 
@@ -76,6 +78,8 @@ The title names the plug-in and its track, for example "Paradise Guitar Studio 2
 - **Presets...:** opens the Presets window (below). Ctrl+P does the same from anywhere in the controls window.
 - **Automation slots...:** Paradise only. Opens the Automation slots window (see "Automation slots (Paradise)"). Ctrl+M does the same.
 - **Close:** closes the window. Escape also closes it.
+
+Ctrl+J speaks the plug-in's output meter, and Ctrl+Shift+J speaks all its meters, from anywhere in the controls window (see "Meters" below).
 
 Small steps go to the next value the plug-in actually displays, so you never hear the same value twice. At the end of a range you'll hear "No change" with the value.
 
@@ -350,6 +354,15 @@ The same kind of window as Opal's Multi-Seg editor, for Anthem's 16-step sequenc
 - **Copy step** and **Paste step:** the same as Ctrl+C and Ctrl+V.
 - **Summary** (or Ctrl+Shift+C in this window): for example "Sequencer on: 16 steps, 1/16 note, forward, swing 0%. Steps on: 1, 3, 5, 7. Notes 0, +7, +12, +7." Notes there include the octave.
 - **Close:** Escape does the same.
+
+## Meters
+
+The meter keys (Ctrl+J and Ctrl+Shift+J in the controls window, or the two meter actions anywhere) read the plug-in's own meters over a moment and speak the highest value. Play audio through the plug-in first: with nothing playing, meters read silent or 0.
+
+- For the supported plug-ins, levels are spoken in dB, for example "Output -12.0 dB", or "Output -12.0, -11.5 dB" when the two channels differ, with ", clipping" when the level reaches 0 dB. Paradise's gate is spoken as reduction, for example "Gate reducing 6.0 dB". Minimoog's overload light is spoken as on or off.
+- For other UA plug-ins (channel strips, compressors, amps), UAD Access doesn't know each meter's scale yet. It speaks how far the needle or the lights are along the meter, as a percentage, for example "Output meter 40%". Clip and overload lights are spoken as on or off.
+
+For gain reduction across a project, OSARA's Peak Watcher can't watch UA plug-ins: they don't report gain reduction to REAPER.
 
 ## When it can't find the plug-in
 

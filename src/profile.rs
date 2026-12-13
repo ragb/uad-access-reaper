@@ -2004,6 +2004,9 @@ pub enum MeterScale {
     Reduction,
     /// A lamp: on at 0.5 or more (Minimoog's overload light).
     Light,
+    /// A hardware meter's needle or LED position, 0 to 1 on its own scale (another UA
+    /// plug-in's meter, whose scale we don't know): said as a percentage.
+    Position,
 }
 
 /// A meter as spoken: its label and its channels (one or two ids).
@@ -2063,12 +2066,6 @@ pub fn meter_groups(plugin: Plugin) -> &'static [MeterGroup] {
     }
 }
 
-/// The meter Ctrl+J reads: "Output", or the only one.
-pub fn main_meter(plugin: Plugin) -> Option<&'static MeterGroup> {
-    let groups = meter_groups(plugin);
-    groups.iter().find(|g| g.label == "Output").or(if groups.len() == 1 { groups.first() } else { None })
-}
-
 fn db_text(db: f64) -> String {
     let r = (db * 10.0).round() / 10.0;
     if r > 0.0 { format!("+{r:.1}") } else if r == 0.0 { "0.0".into() } else { format!("{r:.1}") }
@@ -2077,28 +2074,32 @@ fn db_text(db: f64) -> String {
 /// One meter as spoken, from its channels' values: "Output -12.3 dB"; "Output -12.3, -11.8 dB";
 /// "Output silent"; "Output +0.4 dB, clipping"; "Gate reducing 6.0 dB"; "Gate no reduction";
 /// "Overload light on".
-pub fn meter_text(g: &MeterGroup, values: &[f64]) -> String {
-    match g.scale {
-        MeterScale::Light => format!("{} {}", g.label, if values.iter().any(|v| *v >= 0.5) { "on" } else { "off" }),
+pub fn meter_text(label: &str, scale: MeterScale, values: &[f64]) -> String {
+    match scale {
+        MeterScale::Light => format!("{label} {}", if values.iter().any(|v| *v >= 0.5) { "on" } else { "off" }),
+        MeterScale::Position => {
+            let p: Vec<String> = values.iter().map(|v| format!("{:.0}%", (v * 100.0).clamp(0.0, 100.0))).collect();
+            if p.windows(2).all(|w| w[0] == w[1]) { format!("{label} {}", p[0]) } else { format!("{label} {}", p.join(", ")) }
+        }
         MeterScale::Reduction => {
             // The strongest reduction (lowest gain) of its channels.
             let gain = values.iter().copied().fold(1.0f64, f64::min).max(1e-7);
             let db = -20.0 * gain.log10();
-            if db < 0.05 { format!("{} no reduction", g.label) } else { format!("{} reducing {:.1} dB", g.label, db) }
+            if db < 0.05 { format!("{label} no reduction") } else { format!("{label} reducing {db:.1} dB") }
         }
         MeterScale::Amplitude => {
             // Below -60 dB (where UA's meters stop) is silence.
             let dbs: Vec<Option<f64>> = values.iter().map(|v| (*v >= 0.001).then(|| 20.0 * v.log10())).collect();
             if dbs.iter().all(Option::is_none) {
-                return format!("{} silent", g.label);
+                return format!("{label} silent");
             }
             let clip = if values.iter().any(|v| *v >= 1.0) { ", clipping" } else { "" };
             let text: Vec<String> = dbs.iter().map(|d| d.map_or("silent".into(), db_text)).collect();
             let same = text.windows(2).all(|w| w[0] == w[1]);
             if same || text.len() == 1 {
-                format!("{} {} dB{clip}", g.label, text[0])
+                format!("{label} {} dB{clip}", text[0])
             } else {
-                format!("{} {} dB{clip}", g.label, text.join(", "))
+                format!("{label} {} dB{clip}", text.join(", "))
             }
         }
     }
@@ -2829,16 +2830,15 @@ mod tests {
     /// How meter readings are spoken.
     #[test]
     fn meter_readouts() {
-        let out = main_meter(Plugin::Paradise).expect("Paradise output");
-        assert_eq!(meter_text(out, &[0.25, 0.25]), "Output -12.0 dB");
-        assert_eq!(meter_text(out, &[0.25, 0.5]), "Output -12.0, -6.0 dB");
-        assert_eq!(meter_text(out, &[0.0, 0.0]), "Output silent");
-        assert_eq!(meter_text(out, &[1.05, 0.9]), "Output +0.4, -0.9 dB, clipping");
-        let gate = &meter_groups(Plugin::Paradise)[1];
-        assert_eq!(meter_text(gate, &[0.5]), "Gate reducing 6.0 dB");
-        assert_eq!(meter_text(gate, &[1.0]), "Gate no reduction");
-        assert_eq!(meter_text(&meter_groups(Plugin::Minimoog)[0], &[1.0]), "Overload light on");
-        assert!(main_meter(Plugin::Ravel).is_none());
-        assert_eq!(main_meter(Plugin::Minimoog).map(|g| g.label), Some("Overload light"));
+        let a = MeterScale::Amplitude;
+        assert_eq!(meter_text("Output", a, &[0.25, 0.25]), "Output -12.0 dB");
+        assert_eq!(meter_text("Output", a, &[0.25, 0.5]), "Output -12.0, -6.0 dB");
+        assert_eq!(meter_text("Output", a, &[0.0, 0.0]), "Output silent");
+        assert_eq!(meter_text("Output", a, &[1.05, 0.9]), "Output +0.4, -0.9 dB, clipping");
+        assert_eq!(meter_text("Gate", MeterScale::Reduction, &[0.5]), "Gate reducing 6.0 dB");
+        assert_eq!(meter_text("Gate", MeterScale::Reduction, &[1.0]), "Gate no reduction");
+        assert_eq!(meter_text("Overload light", MeterScale::Light, &[1.0]), "Overload light on");
+        assert_eq!(meter_text("Compress meter", MeterScale::Position, &[0.4]), "Compress meter 40%");
+        assert!(meter_groups(Plugin::Ravel).is_empty());
     }
 }

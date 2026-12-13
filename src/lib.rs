@@ -11,6 +11,7 @@ mod dialog;
 mod embed;
 mod discovery;
 mod host;
+mod meters;
 mod profile;
 mod search;
 mod session;
@@ -40,7 +41,7 @@ struct Action {
     command: AtomicI32,
 }
 
-static ACTIONS: [Action; 3] = [
+static ACTIONS: [Action; 5] = [
     Action {
         id_str: c"UAD_ACCESS_CONTROLS",
         name: c"UAD Access: Open controls of the supported UA plug-in in focus or on the selected track",
@@ -57,6 +58,18 @@ static ACTIONS: [Action; 3] = [
         id_str: c"UAD_ACCESS_CAPTURE",
         name: c"UAD Access: Save a diagnostic capture of the supported UA plug-in in focus or on the selected track",
         run: capture::run,
+        command: AtomicI32::new(0),
+    },
+    Action {
+        id_str: c"UAD_ACCESS_METER_OUTPUT",
+        name: c"UAD Access: Speak the output meter of the UA plug-in in focus or on the selected track",
+        run: meters::speak_output,
+        command: AtomicI32::new(0),
+    },
+    Action {
+        id_str: c"UAD_ACCESS_METERS_ALL",
+        name: c"UAD Access: Speak all meters of the UA plug-in in focus or on the selected track",
+        run: meters::speak_all,
         command: AtomicI32::new(0),
     },
 ];
