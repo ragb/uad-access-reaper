@@ -50,7 +50,7 @@ static ACTIONS: [Action; 5] = [
     },
     Action {
         id_str: c"UAD_ACCESS_PRESETS",
-        name: c"UAD Access: Presets of the supported UA plug-in in focus or on the selected track",
+        name: c"UAD Access: Presets of the UA plug-in in focus or on the selected track",
         run: dialog::open_presets,
         command: AtomicI32::new(0),
     },

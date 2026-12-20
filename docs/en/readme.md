@@ -54,7 +54,7 @@ To uninstall a standard installation, use "UAD Access for REAPER" in Windows' In
 UAD Access adds five actions to REAPER's Action List. They have no keyboard shortcut by default, so assign your own: in the Actions window, search for "UAD Access", select the action, and choose "Add" under Shortcuts.
 
 - **UAD Access: Open controls of the supported UA plug-in in focus or on the selected track.** Opens the controls window. It acts on the supported plug-in whose FX window has focus. If none has focus, it looks at the first selected track, in its FX and then its input FX. With one supported plug-in there, it opens that one. With several, a menu lists them, as OSARA's FX parameters command does: arrow to the one you want and press Enter, or Escape to cancel. Input FX are marked "(input FX)" in the menu, and the window title says "input FX" when it's on one. The Presets and diagnostic capture actions choose the same way.
-- **UAD Access: Presets of the supported UA plug-in in focus or on the selected track.** Opens the Presets window, with the controls window behind it.
+- **UAD Access: Presets of the UA plug-in in focus or on the selected track.** Opens the Presets window. This works with any UA plug-in, not only the supported ones. For a supported plug-in, the controls window opens behind it. For any other UA plug-in (a channel strip, a compressor, a guitar amp), only the Presets window opens, and closing it closes everything. You can still change those plug-ins' controls with REAPER and OSARA, as usual.
 - **UAD Access: Save a diagnostic capture of the supported UA plug-in in focus or on the selected track.** Writes a text file describing the plug-in and everything UAD Access sees, and tells you where it saved it. Send that file to the developer when something doesn't work.
 - **UAD Access: Speak the output meter of the UA plug-in in focus or on the selected track.** Speaks the plug-in's output meter, as OSARA's J key speaks a track's peak. This works with any UA plug-in that has meters, not only the supported ones (see "Meters" below).
 - **UAD Access: Speak all meters of the UA plug-in in focus or on the selected track.** Speaks every meter the plug-in has, in order.
@@ -89,7 +89,7 @@ Undo works exactly as it does with the plug-in's own window: REAPER's undo cover
 
 ## The Presets window
 
-Open it with the Presets button or Ctrl+P in the controls window, or straight from REAPER with the action "UAD Access: Presets of the supported UA plug-in in focus or on the selected track". It works like the plug-in's own preset browser:
+Open it with the Presets button or Ctrl+P in the controls window, or straight from REAPER with the action "UAD Access: Presets of the UA plug-in in focus or on the selected track", which works with any UA plug-in. It works like the plug-in's own preset browser:
 
 - **Search:** type and press Enter.
     - The label reads "Search, describe your tone". Type a description such as "crunchy verby rhythm" or "clean with tape echo". UAD Access says how many presets it found and the first one, and moves you to the list.
@@ -100,8 +100,8 @@ Open it with the Presets button or Ctrl+P in the controls window, or straight fr
     - Pressing Enter with the field empty shows all presets again.
 - **Presets:** all presets, or the search results. Your own are marked "(user)". Moving to a preset loads it after a short pause, so you can arrow through and hear each one. UAD Access then says "Loaded" and the preset's name.
 - **Description:** the selected preset's description, as UA wrote it.
-- **Save preset as:** saves the current settings as a new user preset. REAPER asks for the name. Where the plug-in can save presets itself (Paradise, PolyMAX), it does; UAD Access then checks the preset list and tells you whether it's there. Electra 88, Waterfall B3, Opal and Anthem can't save presets through UAD Access's connection, so UAD Access writes the preset file itself, in the same format and folder as the plug-in's own Save button (Documents, Universal Audio, Presets, Plug-Ins). It holds the same settings as the plug-in's factory presets, not setup such as master tuning or MIDI channels. If a user preset of that name exists, it asks for another name.
-- **Close:** returns to the controls window. Escape does the same.
+- **Save preset as:** saves the current settings as a new user preset. REAPER asks for the name. Where the plug-in can save presets itself (Paradise, PolyMAX), it does; UAD Access then checks the preset list and tells you whether it's there. Most other UA plug-ins, including Electra 88, Waterfall B3, Opal, Anthem, the channel strips and the guitar amps, can't save presets through UAD Access's connection, so UAD Access writes the preset file itself, in the same format and folder as the plug-in's own Save button (Documents, Universal Audio, Presets, Plug-Ins). It holds the same settings as the plug-in's factory presets, not setup such as master tuning or MIDI channels. If a user preset of that name exists, it asks for another name.
+- **Close:** returns to the controls window. Escape does the same. For a plug-in without a controls window, it closes the Presets window.
 
 ## The Paradise tree
 

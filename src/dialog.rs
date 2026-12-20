@@ -146,6 +146,9 @@ struct Dialog {
     mseg: Mseg,
     /// Which supported plug-in this is (which tree, summary and slot keys).
     plugin: profile::Plugin,
+    /// A UA plug-in UAD Access has no tree for: only its Presets window is shown, and the
+    /// controls window stays hidden behind it (closing the Presets window closes both).
+    presets_only: bool,
     /// The lines of the list.
     shown: Vec<Row>,
     current: Option<usize>,
@@ -196,7 +199,8 @@ pub fn open_presets() {
 }
 
 fn open_with(show_presets: bool) {
-    let target = match host::find_target() {
+    let found = if show_presets { host::find_any_ua() } else { host::find_target() };
+    let target = match found {
         Ok(t) => t,
         // An empty error: the choice of plug-in was cancelled; nothing to say.
         Err(e) => {
@@ -508,6 +512,7 @@ fn create(target: TargetFx, loaded: Loaded) -> windows::core::Result<()> {
             mseg: Mseg::default(),
             target,
             plugin: profile::Plugin::from_id(&info.plugin_id).unwrap_or(profile::Plugin::Paradise),
+            presets_only: profile::Plugin::from_id(&info.plugin_id).is_none(),
             info,
             controls,
             shown: Vec::new(),
@@ -517,7 +522,12 @@ fn create(target: TargetFx, loaded: Loaded) -> windows::core::Result<()> {
         };
         d.fill_list(Some(0));
         d.current_preset = d.info.preset_uid.clone();
+        let presets_only = d.presets_only;
         DIALOG.with(|g| *g.borrow_mut() = Some(d));
+        if presets_only {
+            host::log("presets only: controls window stays hidden");
+            return Ok(());
+        }
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(list);
@@ -554,6 +564,9 @@ impl Dialog {
     /// Rebuild the tree from the profile and the filter. Keeps the selected item and the
     /// expanded branches when they still exist; otherwise selects `select` (a position).
     fn fill_list(&mut self, select: Option<usize>) {
+        if self.presets_only {
+            return;
+        }
         let filter = self.filter_text();
         // Remember which branches were open.
         let expanded: std::collections::HashSet<String> = self
@@ -1714,6 +1727,9 @@ impl Dialog {
     }
 
     fn chain_summary(&self) -> String {
+        if self.presets_only {
+            return String::new();
+        }
         profile::chain_summary(self.plugin, &self.controls)
     }
 }
@@ -2133,6 +2149,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             LRESULT(0)
         }
         WM_APP_CLOSE_PRESETS => {
+            // Without a controls window to go back to, close everything.
+            if with_dialog(|d| d.presets_only).unwrap_or(false) {
+                close();
+                return LRESULT(0);
+            }
             with_dialog(|d| d.close_presets());
             LRESULT(0)
         }
