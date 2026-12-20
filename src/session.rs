@@ -52,7 +52,9 @@ enum Request {
     /// Write Topline Vocal Tune's note bitmasks (control id, value); `note` is the pitch class
     /// that was toggled (say its new state), or None (say the whole list).
     SetNotes { set: crate::profile::NoteSet, masks: Vec<(String, f64)>, note: Option<u8> },
-    LoadPreset { uid: String },
+    /// Load a preset; unless `force`, refuse with Event::Unsaved when the current settings
+    /// have unsaved changes.
+    LoadPreset { uid: String, force: bool },
     SavePreset { name: String },
     /// Speak the plug-in's meters: the output one, or all of them.
     Meters { all: bool },
@@ -66,6 +68,9 @@ pub enum Event {
     /// The plug-in's current preset, after loading or when it changed elsewhere.
     /// `message` is what to say (None when it changed elsewhere).
     Preset { uid: String, name: String, message: Option<String> },
+    /// A preset load held back: the current preset (`current`, its name) has unsaved changes.
+    /// `uid` is the preset that was asked for.
+    Unsaved { uid: String, current: String },
     /// The preset list changed (after saving).
     Presets(Vec<Preset>),
     /// A control changed elsewhere (plug-in window, automation, preset).
@@ -89,7 +94,7 @@ impl Session {
         let (req_tx, req_rx) = mpsc::channel();
         let (ev_tx, ev_rx) = mpsc::channel();
         std::thread::spawn(move || {
-            Worker { client, controls, plugin_id, events: ev_tx, tuner: Tuner::default() }.run(req_rx);
+            Worker { client, controls, plugin_id, events: ev_tx, tuner: Tuner::default(), edited: false }.run(req_rx);
         });
         Session { tx: req_tx, rx: ev_rx }
     }
@@ -118,8 +123,10 @@ impl Session {
         let _ = self.tx.send(Request::Move { from: from.to_string(), to: to.to_string() });
     }
 
-    pub fn load_preset(&self, uid: &str) {
-        let _ = self.tx.send(Request::LoadPreset { uid: uid.to_string() });
+    /// Load a preset; unless `force`, only when there are no unsaved changes (else
+    /// Event::Unsaved).
+    pub fn load_preset(&self, uid: &str, force: bool) {
+        let _ = self.tx.send(Request::LoadPreset { uid: uid.to_string(), force });
     }
 
     /// Speak the plug-in's output meter (Ctrl+J), or all its meters (Ctrl+Shift+J).
@@ -224,6 +231,9 @@ struct Worker {
     plugin_id: String,
     events: Sender<Event>,
     tuner: Tuner,
+    /// A control was changed through UAD Access since the preset was loaded or saved (the
+    /// plug-in's own preset_uid_dirty flag covers changes made elsewhere, when it works).
+    edited: bool,
 }
 
 impl Worker {
@@ -251,6 +261,7 @@ impl Worker {
                 Ok(msgs) => {
                     for m in msgs {
                         if let Some(uid) = preset_push(&m) {
+                            self.edited = false;
                             if self.resync().is_err() {
                                 return;
                             }
@@ -276,8 +287,36 @@ impl Worker {
     }
 
     fn handle(&mut self, req: Request) -> Event {
+        let changes_sound = !matches!(req, Request::LoadPreset { .. } | Request::SavePreset { .. } | Request::Meters { .. });
+        let saving = matches!(req, Request::SavePreset { .. });
+        let ev = self.handle_request(req);
+        match &ev {
+            Event::Failed(_) | Event::Unsaved { .. } => {}
+            Event::Preset { .. } if saving => self.edited = false,
+            _ if changes_sound => self.edited = true,
+            _ => {}
+        }
+        ev
+    }
+
+    /// Unsaved changes: ours, or the plug-in's own flag.
+    fn has_unsaved_changes(&mut self) -> bool {
+        self.edited
+            || self
+                .client
+                .get("/effect/preset_uid_dirty")
+                .ok()
+                .and_then(|d| d.get("value").and_then(Value::as_bool))
+                .unwrap_or(false)
+    }
+
+    fn handle_request(&mut self, req: Request) -> Event {
         let (id, result, origin) = match req {
-            Request::LoadPreset { uid } => {
+            Request::LoadPreset { uid, force } => {
+                if !force && self.has_unsaved_changes() {
+                    let current = self.current_preset_name();
+                    return Event::Unsaved { uid, current };
+                }
                 return self.load_preset(&uid).unwrap_or_else(|e| Event::Failed(e.to_string()));
             }
             Request::SavePreset { name } => {
@@ -482,6 +521,9 @@ impl Worker {
         }
         self.resync()?;
         let (now, name) = (self.current_preset_uid(), self.current_preset_name());
+        if now == uid {
+            self.edited = false;
+        }
         let message = if now == uid { format!("Loaded {name}") } else { format!("Did not load. The preset is still {name}.") };
         Ok(Event::Preset { uid: now, name, message: Some(message) })
     }

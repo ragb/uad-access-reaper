@@ -135,6 +135,9 @@ struct Dialog {
     picker: Option<Picker>,
     /// A preset chosen in the box, waiting for PRESET_DELAY before loading.
     preset_pending: Option<(String, std::time::Instant)>,
+    /// The current preset has unsaved changes: moving in the list no longer loads presets,
+    /// Enter does (issue #20). Cleared once a preset is loaded or saved.
+    unsaved_hold: bool,
     /// The Automation slots window and its parts (invalid handles while it is closed).
     slots_win: HWND,
     slot_list: HWND,
@@ -504,6 +507,7 @@ fn create(target: TargetFx, loaded: Loaded) -> windows::core::Result<()> {
             catalog,
             picker: None,
             preset_pending: None,
+            unsaved_hold: false,
             slots_win: HWND::default(),
             slot_list: HWND::default(),
             slot_filter: HWND::default(),
@@ -923,7 +927,18 @@ impl Dialog {
                     say.push(message);
                 }
                 Event::Updated(control) => rebuild |= self.update_control(control, false),
+                Event::Unsaved { uid, current } => {
+                    self.unsaved_hold = true;
+                    let wanted = self.presets.iter().find(|p| p.uid == uid).map(|p| p.name.clone()).unwrap_or_default();
+                    let current = if current.is_empty() { "The current sound".to_string() } else { current };
+                    say.push(format!(
+                        "{current} has unsaved changes. Press Enter to load {wanted} anyway, or use Save preset as first."
+                    ));
+                }
                 Event::Preset { uid, name, message } => {
+                    if message.is_some() {
+                        self.unsaved_hold = false;
+                    }
                     let changed = uid != self.current_preset;
                     self.on_current_preset(&uid);
                     host::log(&format!("preset now {name} ({uid})"));
@@ -1052,7 +1067,18 @@ impl Dialog {
         Ok(())
     }
 
+    /// Enter in the preset list: load the selected preset now, unsaved changes or not.
+    fn load_selected_preset(&mut self) {
+        if let Some(uid) = self.selected_preset() {
+            self.preset_pending = None;
+            self.unsaved_hold = false;
+            self.session.load_preset(&uid, true);
+        }
+    }
+
     fn close_presets(&mut self) {
+        self.unsaved_hold = false;
+        self.preset_pending = None;
         if self.presets_open() {
             unsafe {
                 let _ = DestroyWindow(self.presets_win);
@@ -1668,6 +1694,9 @@ impl Dialog {
     /// through the list stays quick).
     fn on_preset_chosen(&mut self) {
         self.show_preset_description();
+        if self.unsaved_hold {
+            return;
+        }
         if let Some(uid) = self.selected_preset() {
             self.preset_pending = Some((uid, std::time::Instant::now()));
         }
@@ -1720,7 +1749,7 @@ impl Dialog {
     fn load_pending_preset(&mut self) {
         if let Some((uid, at)) = &self.preset_pending {
             if at.elapsed() >= PRESET_DELAY {
-                self.session.load_preset(uid);
+                self.session.load_preset(uid, false);
                 self.preset_pending = None;
             }
         }
@@ -2290,6 +2319,11 @@ pub fn translate_accel(msg: &MSG) -> i32 {
                         let _ = SetFocus(next);
                     }
                 }
+                return 1;
+            }
+            // Enter in the preset list: load that preset now (past an unsaved-changes warning).
+            if vk == VK_RETURN.0 && !modified && !shift && msg.hwnd == d.preset_list {
+                d.load_selected_preset();
                 return 1;
             }
             // Enter on a slot, the amp or the cab: the choice picker.
